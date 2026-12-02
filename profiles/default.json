@@ -1,0 +1,45 @@
+{
+  "validators": 3,
+  "chainId": 8989,
+  "gasLimit": 84000000,
+  "posv": { "period": 2, "epoch": 30, "gap": 5 },
+  "forks": {
+    "homesteadBlock": 0,
+    "eip150Block": 0,
+    "eip155Block": 0,
+    "eip158Block": 0,
+    "byzantiumBlock": 0,
+    "tip2019Block": 0,
+    "tipSigningBlock": 0,
+    "tipRandomizeBlock": 0,
+    "tipGasPriceBlock": 0,
+    "tipNativeTradingBlock": 0,
+    "tipNativeLendingBlock": 0,
+    "tip2021Block": 0,
+    "constantinopleBlock": 0,
+    "petersburgBlock": 0,
+    "istanbulBlock": 0,
+    "saigonBlock": 0,
+    "atlasBlock": 0,
+    "atlasRefreshBlock": 0
+  },
+  "victionBase": "victest",
+  "viction": {
+    "randomizerCommitNthBlock": 18,
+    "randomizerRevealNthBlock": 24,
+    "randomizerFinaleNthBlock": 30,
+    "validatorSignInterval": 5,
+    "penaltyEpochCount": 2,
+    "penaltyComebackBlockCount": 10,
+    "validatorMinBlockPerEpochCount": 1
+  },
+  "validatorContract": {
+    "candidateCap": "50000",
+    "minCandidateCap": "50000",
+    "minVoterCap": "25",
+    "maxValidatorNumber": 150,
+    "candidateWithdrawDelay": 10,
+    "voterWithdrawDelay": 10
+  },
+  "fundedBalance": "1000000"
+}

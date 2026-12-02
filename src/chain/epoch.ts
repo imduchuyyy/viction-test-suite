@@ -1,0 +1,47 @@
+/** PoSV epoch math, mirroring params.PosvConfig and the reward window in victionapi/reward.go. */
+
+export function isCheckpoint(number: number, epoch: number): boolean {
+  return number % epoch === 0;
+}
+
+/** Nearest checkpoint at or before `number`. */
+export function checkpointOf(number: number, epoch: number): number {
+  return number - (number % epoch);
+}
+
+/** The block where the next epoch's validator snapshot is taken. */
+export function isGapBlock(number: number, epoch: number, gap: number): boolean {
+  return number % epoch === epoch - gap;
+}
+
+/** Blocks whose block-sign transactions count towards rewards (TIP2019 active). */
+export function isSignBlock(number: number, signInterval: number): boolean {
+  return number % signInterval === 0;
+}
+
+export interface RewardWindow {
+  /** Checkpoint whose extraData lists the validators eligible for this reward. */
+  validatorsCheckpoint: number;
+  /** First and last block whose signatures are rewarded. */
+  rewardedFrom: number;
+  rewardedTo: number;
+  /** First and last block scanned for block-sign transactions. */
+  scanFrom: number;
+  scanTo: number;
+}
+
+/**
+ * Window of the reward paid at `checkpoint`, or undefined when no reward is paid there
+ * (non-checkpoint blocks and the first checkpoint).
+ */
+export function rewardWindow(checkpoint: number, epoch: number): RewardWindow | undefined {
+  if (!isCheckpoint(checkpoint, epoch) || checkpoint <= epoch) return undefined;
+  const prev = checkpoint - 2 * epoch;
+  return {
+    validatorsCheckpoint: prev,
+    rewardedFrom: prev + 1,
+    rewardedTo: prev + epoch,
+    scanFrom: prev + 1,
+    scanTo: checkpoint - 1,
+  };
+}
