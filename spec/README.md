@@ -43,7 +43,9 @@ behaviour from the outside, the way a validator operator or a dApp would see it.
 
 ```
 viction-test-suite/
-├── SPEC.md
+├── spec/
+│   ├── README.md               # this file: scope, decisions, architecture, catalog, definition of done
+│   └── scenarios/              # one spec file per scenario: <tier>/<ID>.md
 ├── README.md
 ├── package.json / bun.lock / tsconfig.json
 ├── profiles/                   # network profiles: validator count, PoSV/Viction params, forks
@@ -162,68 +164,51 @@ foundation.
 
 ## 5. Scenario catalog
 
-Each scenario has an ID and its own test file, and runs with the invariants of §6 active.
+Each scenario has an ID, a spec file under [scenarios/](scenarios/), and its own test file, and runs
+with the invariants of §6 active. The spec file holds its purpose, setup, steps, pass criteria, and
+oracle; this table is the index and records each scenario's status.
 **Oracle rule:** expected values come from config, contract state, and block data, computed in
 `src/oracle/`. They never come from the `posv_*` method under test; otherwise a test would only check
 that the method agrees with itself.
 
-### Smoke (milestone 1)
+**Status values:** *not started*; *written* (a test exists, not yet passing reliably); *passing*
+(passes the milestone's required runs in a row); *deferred* (with the reason).
 
-| ID | Scenario | Pass criteria |
-|----|----------|---------------|
-| SMK-1 | Network boots from generated genesis | All nodes report the same genesis hash and chainId, and are peered |
-| SMK-2 | Blocks are produced | Head advances on all nodes. Block authors rotate among the genesis validators. Block time ≈ period |
-| SMK-3 | Epoch switch | Block 30 is a checkpoint: `extraData` holds the validator list, `NewAttestors` is set, and all nodes agree. Blocks after 30 carry attestor signatures |
-| SMK-4 | Rewards at checkpoint | At block 60 (the first rewarded checkpoint), balance changes of the owner and the foundation match the oracle. `posv_getRewardByNumber(60)` matches the oracle |
-| SMK-5 | Basic transfer and contract call | A native transfer and a contract deploy and call succeed. Receipts and logs are consistent across nodes |
-| SMK-6 | posv RPC sanity | `getValidators`, `getValidatorPairs*`, `getBlockSigners*`, `getBlockFinality*`, `getCandidates`, `getOwnerByCoinbase` return well-formed data that agrees across the by-hash, by-number, and by-hash-or-number variants |
-
-### Consensus
-
-| ID | Scenario |
-|----|----------|
-| CON-1 | A validator that misses its turn is replaced out of turn after the PoSV wait (10s, or 20s at a checkpoint) |
-| CON-2 | A new candidate is proposed and voted above the cap. It enters the validator set at the expected checkpoint, and its snapshot is taken at the gap block |
-| CON-3 | Unvote, resign, and withdraw: the validator leaves the set at the expected checkpoint. Funds stay locked until the withdraw delay, then are released |
-| CON-4 | Penalty: a validator that produces fewer than `validatorMinBlockPerEpochCount` blocks shows up in the checkpoint `Penalties` field and is excluded for `penaltyEpochCount` epochs |
-| CON-5 | Comeback: a penalized validator that resumes signing returns after `penaltyComebackBlockCount` |
-| CON-6 | TIPSigning penalty: a validator that stops sending block-sign transactions is penalized |
-| CON-7 | Randomize: secrets are committed in the commit phase and opened in the reveal phase. The derived creator/attestor pairs match `posv_getValidatorPairs*` |
-| CON-8 | Finality: block-sign transactions accumulate, and `posv_getBlockFinality*` reaches the expected value for signed blocks |
-| CON-9 | Partition and heal: one validator is disconnected, both sides advance or stall as PoSV dictates, and after reconnecting all nodes converge on one canonical chain |
-| CON-10 | Validator restart mid-epoch and right at a checkpoint: it resumes producing in turn without forking |
-| CON-11 | Fork transitions (`forks.json`): the chain keeps producing and stays consistent across each Viction fork block |
-
-### Execution
-
-| ID | Scenario |
-|----|----------|
-| EXE-1 | Special transactions (block-sign to 0x89, randomize to 0x90) are included, ordered, and charged as vic-geth specifies. They don't starve normal transactions |
-| EXE-2 | Normal txpool behaviour: nonce gaps, replacement by fee, rejections for underpriced or insufficient funds |
-| EXE-3 | Ethereum compatibility: legacy and EIP-155 transactions, contract create and revert, EIP-2028 calldata cost, logs and bloom |
-| EXE-4 | VRC25 / TRC21 token whose fees are paid by the token issuer: holder transacts with zero native balance and the fee is taken from the token side. Needs the registry in genesis |
-| EXE-5 | Zero-gas contract behaviour |
-| EXE-6 | Reward split over several epochs with voters: the voter share matches the oracle |
-
-### Data
-
-| ID | Scenario |
-|----|----------|
-| DAT-1 | A fresh full node syncs from the validators; every block hash and state root matches |
-| DAT-2 | Restarting any node keeps the head, snapshot, and state, with no resync and no fork |
-| DAT-3 | `geth export` then `geth import` into a fresh datadir reproduces the same head and state root |
-| DAT-4 | `debug_setHead` rewinds across a checkpoint; the chain regrows and nodes reconverge |
-| DAT-5 | Archive node answers historical `eth_getBalance` / `eth_call` at old blocks; the full node fails or answers per pruning rules |
-
-### RPC
-
-| ID | Scenario |
-|----|----------|
-| RPC-1 | Every `posv_*` and `posvdebug_*` method: success cases, plus errors for a non-checkpoint block where a checkpoint is required, a future epoch, an unknown hash, and malformed params |
-| RPC-2 | `eth_*` conformance on PoSV blocks: block, transaction, and receipt shapes; `eth_getLogs` ranges; `eth_feeHistory` / gas price behaviour |
-| RPC-3 | WebSocket `newHeads` / `logs` subscriptions deliver every block, including through a checkpoint |
-| RPC-4 | `debug_traceTransaction` / `debug_traceBlock*` on normal and special transactions |
-| RPC-5 | GraphQL block and transaction queries agree with JSON-RPC |
+| ID | Scenario | Milestone | Status |
+|----|----------|-----------|--------|
+| [SMK-1](scenarios/smoke/SMK-1.md) | Network boots from generated genesis | 1 | Written; flaky (chain stall) |
+| [SMK-2](scenarios/smoke/SMK-2.md) | Blocks are produced | 1 | Written; flaky (chain stall) |
+| [SMK-3](scenarios/smoke/SMK-3.md) | Epoch switch | 1 | Written; flaky (chain stall) |
+| [SMK-4](scenarios/smoke/SMK-4.md) | Rewards at checkpoint | 1 | Written; flaky (chain stall) |
+| [SMK-5](scenarios/smoke/SMK-5.md) | Basic transfer and contract call | 1 | Written; flaky (chain stall) |
+| [SMK-6](scenarios/smoke/SMK-6.md) | posv RPC sanity | 1 | Written; flaky (chain stall) |
+| [CON-1](scenarios/consensus/CON-1.md) | Out-of-turn replacement | 2 | Not started |
+| [CON-2](scenarios/consensus/CON-2.md) | New candidate joins the validator set | 2 | Not started |
+| [CON-3](scenarios/consensus/CON-3.md) | Unvote, resign, and withdraw | 2 | Not started |
+| [CON-4](scenarios/consensus/CON-4.md) | Penalty | 2 | Not started |
+| [CON-5](scenarios/consensus/CON-5.md) | Comeback | 2 | Not started |
+| [CON-6](scenarios/consensus/CON-6.md) | TIPSigning penalty | 5 | Not started |
+| [CON-7](scenarios/consensus/CON-7.md) | Randomize | 5 | Not started |
+| [CON-8](scenarios/consensus/CON-8.md) | Finality | 2 | Not started |
+| [CON-9](scenarios/consensus/CON-9.md) | Partition and heal | 4 | Not started |
+| [CON-10](scenarios/consensus/CON-10.md) | Validator restart | 2 | Not started |
+| [CON-11](scenarios/consensus/CON-11.md) | Fork transitions | 5 | Not started; needs `profiles/forks.json`, which doesn't exist yet |
+| [EXE-1](scenarios/execution/EXE-1.md) | Special transactions | 3 | Not started |
+| [EXE-2](scenarios/execution/EXE-2.md) | Normal txpool behaviour | 3 | Not started |
+| [EXE-3](scenarios/execution/EXE-3.md) | Ethereum compatibility | 3 | Not started |
+| [EXE-4](scenarios/execution/EXE-4.md) | VRC25 / TRC21 issuer-paid fees | 5 | Not started |
+| [EXE-5](scenarios/execution/EXE-5.md) | Zero-gas contract behaviour | 5 | Not started |
+| [EXE-6](scenarios/execution/EXE-6.md) | Reward split with voters | 3 | Not started |
+| [DAT-1](scenarios/data/DAT-1.md) | Fresh full node sync | 4 | Not started |
+| [DAT-2](scenarios/data/DAT-2.md) | Node restart keeps state | 4 | Not started |
+| [DAT-3](scenarios/data/DAT-3.md) | Export and import | 4 | Not started |
+| [DAT-4](scenarios/data/DAT-4.md) | `debug_setHead` across a checkpoint | 4 | Not started |
+| [DAT-5](scenarios/data/DAT-5.md) | Archive vs full node history | 4 | Not started |
+| [RPC-1](scenarios/rpc/RPC-1.md) | Every `posv_*` / `posvdebug_*` method | 3 | Not started |
+| [RPC-2](scenarios/rpc/RPC-2.md) | `eth_*` conformance on PoSV blocks | 3 | Not started |
+| [RPC-3](scenarios/rpc/RPC-3.md) | WebSocket subscriptions | 3 | Not started |
+| [RPC-4](scenarios/rpc/RPC-4.md) | Tracing | 3 | Not started |
+| [RPC-5](scenarios/rpc/RPC-5.md) | GraphQL agrees with JSON-RPC | 5 | Not started |
 
 ## 6. Invariants (checked during every scenario)
 

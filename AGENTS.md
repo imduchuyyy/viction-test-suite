@@ -8,13 +8,17 @@ Read these at the start of every session, in this order:
 
 1. This file: rules for every task.
 2. [.agents/status.md](.agents/status.md): where the work stands, the current blocker, the next step.
-3. [SPEC.md](SPEC.md): scope, decisions, scenario catalog, definition of done. Read the sections your task touches.
+3. [spec/README.md](spec/README.md) (cited as SPEC §N): scope, decisions, scenario catalog, definition of done;
+   one spec file per scenario under [spec/scenarios/](spec/scenarios/). Read the sections and scenario files your task touches.
 4. [README.md](README.md): commands, settings, and how to debug a failed run.
 
 ## Spec and Oracles
 
-- Treat `SPEC.md` as the source of truth for scope, scenario IDs, and pass criteria. If a task conflicts
-  with it, or needs a scenario or decision it doesn't have, ask; change `SPEC.md` only after the user agrees.
+- Treat `spec/` as the source of truth for scope, scenario IDs, and pass criteria. If a task conflicts
+  with it, or needs a scenario or decision it doesn't have, ask; change `spec/` only after the user agrees.
+- Keep one spec file per scenario at `spec/scenarios/<tier>/<ID>.md`, with the sections the existing files use
+  (Purpose, Setup, Steps, Pass criteria, Oracle, Related) and a row in the SPEC §5 catalog. When a scenario's
+  test is written or its results change, update its Status in that catalog.
 - Name every test after its scenario ID (`SMK-4 ...`, `CON-2 ...`) and put it in the tier folder that
   SPEC §4.1 names (`tests/smoke/`, `tests/consensus/`, `tests/execution/`, `tests/data/`, `tests/rpc/`).
 - Compute expected values in `src/oracle/`, from config, contract state, blocks, and receipts. Never take

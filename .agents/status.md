@@ -1,15 +1,16 @@
 # Status
 
-Last updated: 2026-12-03. Suite commit `f497da4` (`main`); vic-geth `db7b322` (`posv-v1.10.7`), the
-commit the binaries in `.run/bin/` were built from.
+Last updated: 2026-12-03. Suite commit `9869a14` (`main`) plus the uncommitted split of `SPEC.md` into
+`spec/`; vic-geth `db7b322` (`posv-v1.10.7`), the commit the binaries in `.run/bin/` were built from.
 
 ## Summary
 
-Milestone 1 (smoke) is built but not done: SMK-1..6 pass in some runs, but the chain randomly stops
-producing blocks partway through a run, so the "5 passes in a row" criterion is not met. That stall is
-the current blocker. Milestones 2-5 have not started.
+Milestone 1 (smoke) is built but not done: SMK-1..6 pass in some runs, but the chain stops producing
+blocks partway through a run, so the "5 passes in a row" criterion is not met. That stall is the current
+blocker: diagnosed as a vic-geth miner bug (out-of-turn blocks are not built when the txpool is empty),
+not fixed yet. Milestones 2-5 have not started.
 
-## Milestones (SPEC §10)
+## Milestones ([SPEC §10](../spec/README.md#10-milestones))
 
 | Milestone | State |
 |-----------|-------|
@@ -19,7 +20,7 @@ the current blocker. Milestones 2-5 have not started.
 | 4. Data | Not started |
 | 5. Extended | Not started; `profiles/forks.json` (needed by CON-11) does not exist yet |
 
-## Milestone 1 Definition of Done (SPEC §9)
+## Milestone 1 Definition of Done ([SPEC §9](../spec/README.md#9-definition-of-done))
 
 | Item | State | Evidence |
 |------|-------|----------|
@@ -49,29 +50,58 @@ Smoke runs from 2026-12-01; outputs are in `.run/*.out`:
 
 ## Current Blocker: Chain Stall
 
-The liveness invariant fires (`head stuck at N for more than 26000ms`) at a random height (35, 53, 67),
-and no node produces another block afterwards.
+The liveness invariant fires (`head stuck at N for more than 26000ms`) and no node produces another
+block afterwards. Diagnosed on 2026-12-03 from the saved logs: a vic-geth miner bug, not a harness
+problem. Not fixed. A stall needs two things at once:
 
-Evidence from `final.out` (`run-2026-12-01T10-23-18-537Z`):
+1. **Trigger: the in-turn block is never attested.** The creator → attestor pairing
+   (`getCreatorAttestorPairs` in vic-geth `internal/victionapi/validator.go`) shifts by
+   `((n % epoch) / validators) % validators`. In these runs (3 validators, epoch 30) every validator is
+   paired with itself in the blocks where that offset is 2 (36-38, 54-56, 66-68, ...). The miner never
+   attests its own block (`miner/worker.go:634-637` only broadcasts it), so such a block is attested only
+   if a peer happens to relay it back to its creator. When none does, an out-of-turn block is needed.
+2. **Cause: out-of-turn blocks are only built when the txpool has pending transactions.** The PoSV
+   branch that commit `a49d0720e` added to `newWorkLoop` (`miner/worker.go:412-416`) retries on the 3s
+   timer with `commit(noempty=true, ...)`. With `noempty`, `commitNewWork` skips the empty block
+   (`worker.go:1038`) and, with an empty pool, returns at `worker.go:1059` without logging anything. The
+   only call that builds an empty block is the new-head call (`noempty=false`), and it comes before the
+   out-of-turn wait has passed, so the turn check rejects it. The log says `Waited until timeout.
+   Committing new work`, but no block is built. In-turn validators are not affected: they build in the
+   new-head call.
 
-- All three validators imported block 67 (`hash=7fcfca..0d0644`) by 17:25:44.6.
-- `validator-2` logged `Commit new mining work number=68` at 17:25:44.609 and never sealed it.
-- No validator produced block 68 out of turn in the roughly 90s until shutdown, although the PoSV
-  out-of-turn wait is 10-20s.
-- Peers stayed connected: at shutdown each validator was still connected to all 4 other nodes, so it is
-  not a peering problem in the harness.
+Evidence:
 
-Not yet known: whether the cause is in vic-geth (sealing, out-of-turn wait, attestor or signer checks)
-or in the harness (for example the unlocked account or block-sign transactions). It is not diagnosed.
+- `final.out` (`run-2026-12-01T10-23-18-537Z`): `validator-2` sealed and broadcast block 68
+  (`27cfb8..b96e2a`) at 17:25:46. No node attested it (offset 2; no peer relayed it back to
+  `validator-2`). `validator-1` logged `Waited until timeout` 25 times from 17:25:56 and `validator-0`
+  22 times from 17:26:05, with no `Commit new mining work` after any of them.
+- The last test transaction was sent at 17:25:30.999 and mined in block 66; block-sign transactions
+  come every 5 blocks (after 60 and 65), so the pools stayed empty until block 70.
+- Across all saved runs, every run with repeated timeouts stopped right before an offset-2 block (38,
+  54, 68, 105), and every out-of-turn block that was built had 1-2 transactions, never 0.
+- Peers stayed connected throughout, so it is not a peering problem.
+
+Not verified:
+
+- The txpool contents during the stall were not captured; the empty pool is inferred from the code path
+  and the transaction timeline.
+- Whether pairing a validator with itself is intended (and how legacy Viction handles it) was not
+  checked. The user set the self-attestation trigger aside on 2026-12-03 to focus on cause 2.
+- In blocks 66-68 each creator included only its own block-sign transaction, which suggests these
+  transactions may not reach other validators' pools. Not investigated.
 
 ## Next Steps
 
-1. Find why the in-turn validator stops sealing and why no out-of-turn block follows: read the stalled
-   run's logs at `GETH_VERBOSITY=4` or higher and trace the vic-geth miner and `consensus/posv` seal path.
-2. Fix it in the right place: the harness here, or vic-geth only after the user agrees.
-3. Run `bun test tests/smoke` 5 times in a row with no retries to close Milestone 1.
-4. Start Milestone 2 (CON-1..CON-5, CON-8, CON-10). CON-1 covers the out-of-turn replacement this stall involves.
+1. Fix cause 2 in vic-geth, only after the user approves and following vic-geth's own `AGENTS.md`: in
+   the PoSV timer branch, call `commit(false, commitInterruptResubmit)` so an out-of-turn turn also
+   builds an empty block; the existing `posvLastParentCommitHash` check keeps it to one build per parent.
+   Write the failing test first (vic-geth's `miner/` has no PoSV tests yet).
+2. Consider writing CON-1 early (stop a validator, send no transactions): it should fail every time on
+   `db7b322` and stay as the regression test for this bug.
+3. Rebuild with `bun run build`, then run `bun test tests/smoke` 5 times in a row with no retries to
+   close Milestone 1.
+4. Start Milestone 2 (CON-1..CON-5, CON-8, CON-10).
 
 ## Open Questions
 
-See SPEC §11: legacy trading and lending coverage, the `--vicdevnet` flag, and what `prometheusBlock` changes.
+See [SPEC §11](../spec/README.md#11-open-questions): legacy trading and lending coverage, the `--vicdevnet` flag, and what `prometheusBlock` changes.

@@ -2,8 +2,8 @@
 
 End-to-end tests for [vic-geth](../vic-geth). The suite builds vic-geth from a local checkout, starts a
 private PoSV network of local geth processes (3 validators, 1 full node, 1 archive node), and checks
-consensus, execution, data, and RPC behaviour from the outside. See [SPEC.md](SPEC.md) for scope and
-the scenario catalog.
+consensus, execution, data, and RPC behaviour from the outside. See [spec/README.md](spec/README.md) for scope and
+the scenario catalog, and [spec/scenarios/](spec/scenarios/) for each scenario's spec.
 
 ## Prerequisites
 
