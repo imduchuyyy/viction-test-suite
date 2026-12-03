@@ -14,6 +14,12 @@ export function isGapBlock(number: number, epoch: number, gap: number): boolean 
   return number % epoch === epoch - gap;
 }
 
+/** First gap block at or after `number`; the validator set in state after it is the next epoch's. */
+export function nextGapBlock(number: number, epoch: number, gap: number): number {
+  const inThisEpoch = checkpointOf(number, epoch) + epoch - gap;
+  return inThisEpoch >= number ? inThisEpoch : inThisEpoch + epoch;
+}
+
 /** Blocks whose block-sign transactions count towards rewards (TIP2019 active). */
 export function isSignBlock(number: number, signInterval: number): boolean {
   return number % signInterval === 0;

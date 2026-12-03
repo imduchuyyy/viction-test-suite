@@ -193,6 +193,7 @@ that the method agrees with itself.
 | [CON-9](scenarios/consensus/CON-9.md) | Partition and heal | 4 | Not started |
 | [CON-10](scenarios/consensus/CON-10.md) | Validator restart | 2 | Not started |
 | [CON-11](scenarios/consensus/CON-11.md) | Fork transitions | 5 | Not started; needs `profiles/forks.json`, which doesn't exist yet |
+| [CON-12](scenarios/consensus/CON-12.md) | Checkpoint after a validator-set change | 2 | Written; fails on vic-geth `db7b322` (checkpoint lists the old validators); passes 5 in a row on the fix in vic-geth PR #148 (`e3d9b37`), not merged yet |
 | [EXE-1](scenarios/execution/EXE-1.md) | Special transactions | 3 | Not started |
 | [EXE-2](scenarios/execution/EXE-2.md) | Normal txpool behaviour | 3 | Not started |
 | [EXE-3](scenarios/execution/EXE-3.md) | Ethereum compatibility | 3 | Not started |

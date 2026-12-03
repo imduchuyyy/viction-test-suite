@@ -1,7 +1,8 @@
 # Status
 
-Last updated: 2026-12-03. Suite commit `9869a14` (`main`) plus the uncommitted split of `SPEC.md` into
-`spec/`; vic-geth `db7b322` (`posv-v1.10.7`), the commit the binaries in `.run/bin/` were built from.
+Last updated: 2026-12-03. Suite commit `6a7d3f7` (`main`) plus uncommitted CON-12. The binaries in
+`.run/bin/` are built from vic-geth `e3d9b37` (PR #148, branch `v1.10.7-fix-posv-checkpoint-signers`,
+on top of `posv-v1.10.7`); the Milestone 1 results below are from `db7b322`.
 
 ## Summary
 
@@ -15,7 +16,7 @@ not fixed yet. Milestones 2-5 have not started.
 | Milestone | State |
 |-----------|-------|
 | 1. Smoke | Built; not done: flaky (chain stall) |
-| 2. Consensus core | Not started |
+| 2. Consensus core | Started: CON-12 written; fails on `db7b322`, passes on vic-geth PR #148 (see [CON-12](#con-12-checkpoint-after-a-validator-set-change)) |
 | 3. Execution and RPC | Not started |
 | 4. Data | Not started |
 | 5. Extended | Not started; `profiles/forks.json` (needed by CON-11) does not exist yet |
@@ -89,6 +90,25 @@ Not verified:
   checked. The user set the self-attestation trigger aside on 2026-12-03 to focus on cause 2.
 - In blocks 66-68 each creator included only its own block-sign transaction, which suggests these
   transactions may not reach other validators' pools. Not investigated.
+
+## CON-12: Checkpoint After a Validator-Set Change
+
+Added on 2026-12-03 as a regression test for a vic-geth bug (not fixed): after the validator set
+changes, `Prepare` writes `snap.signers()` of the parent (the current epoch's set) into the checkpoint
+(`consensus/posv/posv.go:386`), while `verifyValidators` checks against `signersNext()` at the gap
+block (`consensus/posv/verifier.go:340`). Every node rejects every checkpoint a vic-geth producer
+builds, and the chain stops one block before the checkpoint.
+
+One run on `db7b322` (`.run/con12-1.out`, `run-2026-12-03T07-13-13-041Z`): resign of `validator-2`
+mined in block 20, gap block 25, checkpoint 30. All three validators prepared block 30 in turn
+(14:14:12, 14:14:33, 14:14:54), each listing the 3 old validators; every other node logged
+`verify header: validators mismatch number=30` with the 2-validator local list. Head stuck at 29;
+the test and the liveness invariant fail.
+
+vic-geth PR #148 (`e3d9b37`) makes `Prepare` use `snap.signersNext()`. On that build, CON-12 passed
+5 runs in a row (`.run/con12-pr148-{1..5}.out`, runs `run-2026-12-03T07-51-41-270Z` to
+`run-2026-12-03T07-56-02-633Z`; checkpoint 30 each time), and `bun test tests/smoke` passed once,
+7 pass 0 fail (`.run/smoke-pr148-1.out`). Not merged yet.
 
 ## Next Steps
 

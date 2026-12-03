@@ -19,8 +19,9 @@ export const loadValidatorArtifact = () => loadArtifact("validator", "Validator"
 export const loadBlockSignerArtifact = () => loadArtifact("blocksigner", "BlockSigner");
 export const loadRandomizeArtifact = () => loadArtifact("randomize", "Randomize");
 
-/** View functions of the validator contract used by tests and oracles. */
+/** Validator contract functions used by tests and oracles: views, and the calls scenarios send. */
 export const validatorAbi = parseAbi([
+  "function resign(address _candidate)",
   "function getCandidates() view returns (address[])",
   "function getCandidateCap(address _candidate) view returns (uint256)",
   "function getCandidateOwner(address _candidate) view returns (address)",
