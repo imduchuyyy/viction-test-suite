@@ -200,6 +200,7 @@ that the method agrees with itself.
 | [EXE-4](scenarios/execution/EXE-4.md) | VRC25 / TRC21 issuer-paid fees | 5 | Not started |
 | [EXE-5](scenarios/execution/EXE-5.md) | Zero-gas contract behaviour | 5 | Not started |
 | [EXE-6](scenarios/execution/EXE-6.md) | Reward split with voters | 3 | Not started |
+| [EXE-7](scenarios/execution/EXE-7.md) | Special transactions are mined by any validator | 3 | Written; fails on vic-geth `ef9d5e7` (a validator's zero-fee special transactions are mined only in its own blocks); passes 5 in a row on the fix in vic-geth PR #150 (`46885ed`) merged locally with PR #149, neither merged yet |
 | [DAT-1](scenarios/data/DAT-1.md) | Fresh full node sync | 4 | Not started |
 | [DAT-2](scenarios/data/DAT-2.md) | Node restart keeps state | 4 | Not started |
 | [DAT-3](scenarios/data/DAT-3.md) | Export and import | 4 | Not started |
@@ -273,7 +274,7 @@ that the method agrees with itself.
 
 1. **Smoke:** build step, genesis generator, process manager, clients, invariants, SMK-1..6.
 2. **Consensus core:** CON-1..CON-5, CON-8, CON-10.
-3. **Execution and RPC:** EXE-1..EXE-3, EXE-6, RPC-1..RPC-4.
+3. **Execution and RPC:** EXE-1..EXE-3, EXE-6, EXE-7, RPC-1..RPC-4.
 4. **Data:** DAT-1..DAT-5, CON-9.
 5. **Extended:** CON-6, CON-7, CON-11, EXE-4, EXE-5, RPC-5. Then decide whether to build a Go helper
    for forged headers (bad signer, wrong validator list, early out-of-turn block).

@@ -1,8 +1,9 @@
 # Status
 
-Last updated: 2026-12-07. Suite commit `a161e79` (`main`) plus uncommitted CON-1. The binaries in
-`.run/bin/` are built from vic-geth PR #149 (`5b88a38`, from a temporary worktree that has since been
-removed, so `vicGethPath` in `BUILD_INFO` no longer exists); the Milestone 1 results below are from `db7b322`.
+Last updated: 2026-12-07. Suite commit `426ec3b` (`main`) plus uncommitted EXE-7. The binaries in
+`.run/bin/` are a clean build of `163f80e`, a local merge of vic-geth PR #150 (`46885ed`) and PR #149
+(`5b88a38`) in a temporary worktree (`vicGethPath` in `BUILD_INFO` will not exist once it is removed);
+the Milestone 1 results below are from `db7b322`.
 
 ## Summary
 
@@ -17,7 +18,7 @@ CON-1 and fixed by vic-geth PR #149, not merged yet. Milestones 3-5 have not sta
 |-----------|-------|
 | 1. Smoke | Built; not done: flaky (chain stall) |
 | 2. Consensus core | Started: CON-12 written; fails on `db7b322`, passes on vic-geth PR #148 (see [CON-12](#con-12-checkpoint-after-a-validator-set-change)). CON-1 written; fails on `ef9d5e7`, passes on vic-geth PR #149 (see [CON-1](#con-1-out-of-turn-replacement)) |
-| 3. Execution and RPC | Not started |
+| 3. Execution and RPC | Started: EXE-7 written; fails on `ef9d5e7`, passes on vic-geth PR #150 + PR #149 (see [EXE-7](#exe-7-special-transactions-are-mined-by-any-validator)) |
 | 4. Data | Not started |
 | 5. Extended | Not started; `profiles/forks.json` (needed by CON-11) does not exist yet |
 
@@ -88,8 +89,9 @@ Not verified:
   and the transaction timeline.
 - Whether pairing a validator with itself is intended (and how legacy Viction handles it) was not
   checked. The user set the self-attestation trigger aside on 2026-12-03 to focus on cause 2.
-- In blocks 66-68 each creator included only its own block-sign transaction, which suggests these
-  transactions may not reach other validators' pools. Not investigated.
+- In blocks 66-68 each creator included only its own block-sign transaction. Explained on 2026-12-07:
+  the transactions do reach the other validators' pools, but the miner's `Pending(true)` drops them
+  (see [EXE-7](#exe-7-special-transactions-are-mined-by-any-validator)).
 
 ## CON-12: Checkpoint After a Validator-Set Change
 
@@ -133,12 +135,44 @@ first odd block B and checks every block up to checkpoint 30 against a turn orac
   harness cannot force; vic-geth's `miner/worker_posv_test.go` covers it. The `ef9d5e7` run does show
   the empty pre-seal in the logs (`validator-2` committed block 17 twice, with 0 and 1 transactions).
 
+## EXE-7: Special Transactions Are Mined by Any Validator
+
+Added on 2026-12-07 as a regression test for a vic-geth txpool bug (not fixed), reported from outside
+the team: block-sign and randomize transactions have a zero gas price
+(`internal/victionapi/blocksign.go:49`, `randomize.go:55`). `posvExemptUnderpriced` admits them from
+known signers, but `TxPool.Pending(true)` (`core/tx_pool.go:533-539`), which the miner calls, cuts
+every non-local account's list at the first transaction below the pool's gas price. A special
+transaction is local only on the node that created it, so only its sender ever mines it.
+
+- vic-geth `ef9d5e7`: fails 2 of 2 runs (`.run/exe7-ef9d5e7-{1,2}.out`, runs
+  `run-2026-12-07T03-55-34-294Z` and `run-2026-12-07T03-57-01-854Z`): 21 special transactions in
+  blocks 1-30 each run, all mined by their own sender. In run 1 the invariants test also failed because
+  it asserted before the monitor had checked block 30 (27); the test now waits for the monitor, and run 2's
+  invariants test passed.
+- Before the test, a one-off script (`.run/repro-pending.ts`, output `.run/repro-pending-5b88a38.out`,
+  run `run-2026-12-07T03-49-06-547Z`, on PR #149's `5b88a38`, same `Pending` code) also polled each
+  validator's `txpool_content`: 28 of 28 special transactions in blocks 1-45 were mined by their sender,
+  and 43 times a validator built a block while another validator's special transaction sat in its
+  pending pool.
+- vic-geth PR #150 (`46885ed`, exempts these transactions in `Pending(true)` and `SetGasPrice`): 4 of 5
+  runs passed (`.run/exe7-pr150-{1..5}.out`; 11-14 of 20-21 special transactions mined by another
+  validator). Run 5 (`run-2026-12-07T04-31-53-561Z`) produced no block at all: peers connected 34s after
+  start, only `validator-0` logged `Commit new mining work` (block 1), the pools were empty, so the
+  `Pending` change never ran; read as the empty-pool miner bug PR #149 fixes, not confirmed.
+- PR #150 merged locally with PR #149 (`163f80e`): passes 5 runs in a row
+  (`.run/exe7-pr150+149-{1..5}.out`, runs `run-2026-12-07T04-37-56-613Z` to `run-2026-12-07T04-42-37-296Z`;
+  11-15 of 20-21 mined by another validator).
+- Not verified: zero-gas VRC25 transactions go
+  through the same cap (sent to a non-mining node, they would never be mined); not tested, the registry
+  is not in genesis.
+
 ## Next Steps
 
 1. Merge vic-geth PR #149, rebuild with `bun run build` from `../vic-geth`, and rerun CON-1 once on
    the merged commit.
 2. Run `bun test tests/smoke` 5 times in a row with no retries to close Milestone 1.
 3. Continue Milestone 2 (CON-2..CON-5, CON-8, CON-10).
+4. Merge vic-geth PR #150, then rerun EXE-7 once on the merged commit.
 
 ## Open Questions
 
