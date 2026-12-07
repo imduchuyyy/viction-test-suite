@@ -2,8 +2,9 @@ import { resolve } from "node:path";
 import { type Address, type Hex, concatHex, encodeDeployData, getAddress, numberToHex, pad, parseEther, zeroAddress, zeroHash } from "viem";
 import { VIC_GETH_PATH } from "../config.ts";
 import { EXTRA_SEAL, EXTRA_VANITY } from "../chain/header.ts";
-import { loadBlockSignerArtifact, loadRandomizeArtifact, loadValidatorArtifact } from "../contracts/index.ts";
-import type { Profile } from "../profile.ts";
+import { loadBlockSignerArtifact, loadRandomizeArtifact, loadValidatorArtifact, loadZeroGasArtifact } from "../contracts/index.ts";
+import { vrc25FixtureCode, vrc25FixtureStorage } from "../contracts/vrc25.ts";
+import type { Profile, Vrc25Profile } from "../profile.ts";
 import type { Accounts } from "./accounts.ts";
 import { evmDeploy } from "./evmDeploy.ts";
 
@@ -25,6 +26,7 @@ export type VictionConfig = Record<string, unknown> & {
   rewardVoterPercent: number;
   rewardFoundationPercent: number;
   validatorSignInterval: number;
+  vrc25RegistryContract?: Address;
 };
 
 export interface Genesis {
@@ -102,6 +104,7 @@ export async function generateGenesis(profile: Profile, accounts: Accounts, work
   for (const account of [accounts.owner, ...accounts.validators, ...accounts.testAccounts]) {
     alloc[account.address] = { balance: funded };
   }
+  if (profile.vrc25) Object.assign(alloc, await vrc25Alloc(profile.vrc25, viction, accounts, workDir));
 
   return {
     config: { chainId: profile.chainId, ...profile.forks, posv: profile.posv, viction },
@@ -116,5 +119,33 @@ export async function generateGenesis(profile: Profile, accounts: Accounts, work
     gasUsed: "0x0",
     parentHash: zeroHash,
     alloc,
+  };
+}
+
+/**
+ * The VRC25 registry, deployed from vic-geth's shipped ZeroGas bytecode at `vrc25RegistryContract`,
+ * and the fixture token with its issuer, minFee, and one holder's balance. The token is not
+ * registered: scenarios register it with the registry's apply(token).
+ */
+async function vrc25Alloc(cfg: Vrc25Profile, viction: VictionConfig, accounts: Accounts, workDir: string): Promise<Record<Address, GenesisAccount>> {
+  if (!viction.vrc25RegistryContract) throw new Error("vrc25 profile: the viction config has no vrc25RegistryContract");
+  const artifact = await loadZeroGasArtifact();
+  const registryState = await evmDeploy(
+    encodeDeployData({ abi: artifact.abi, bytecode: artifact.bytecode, args: [parseEther(cfg.registryMinCap)] }),
+    workDir,
+    "zerogas",
+  );
+  const issuer = accounts.testAccounts[cfg.issuerAccount];
+  const holder = accounts.testAccounts[cfg.holderAccount];
+  if (!issuer || !holder) throw new Error(`vrc25 profile: no test account at index ${cfg.issuerAccount} or ${cfg.holderAccount}`);
+  // The fee moves from the holder to the issuer; with one account the oracle's expectation is meaningless.
+  if (issuer.address === holder.address) throw new Error("vrc25 profile: issuerAccount and holderAccount must differ");
+  return {
+    [getAddress(viction.vrc25RegistryContract)]: { balance: "0x0", ...registryState },
+    [getAddress(cfg.token)]: {
+      balance: "0x0",
+      code: vrc25FixtureCode(),
+      storage: vrc25FixtureStorage(issuer.address, parseEther(cfg.minFee), holder.address, parseEther(cfg.holderBalance)),
+    },
   };
 }

@@ -50,7 +50,8 @@ viction-test-suite/
 ├── package.json / bun.lock / tsconfig.json
 ├── profiles/                   # network profiles: validator count, PoSV/Viction params, forks
 │   ├── default.json
-│   └── forks.json
+│   ├── forks.json
+│   └── vrc25.json              # default plus the VRC25 registry and a fixture token (EXE-8)
 ├── src/
 │   ├── build/                  # go build of geth + evm into .run/bin
 │   ├── genesis/                # PoSV genesis generator (system contracts, checkpoint extraData)
@@ -201,6 +202,7 @@ that the method agrees with itself.
 | [EXE-5](scenarios/execution/EXE-5.md) | Zero-gas contract behaviour | 5 | Not started |
 | [EXE-6](scenarios/execution/EXE-6.md) | Reward split with voters | 3 | Not started |
 | [EXE-7](scenarios/execution/EXE-7.md) | Special transactions are mined by any validator | 3 | Written; fails on vic-geth `ef9d5e7` (a validator's zero-fee special transactions are mined only in its own blocks); passes 5 in a row on the fix in vic-geth PR #150 (`46885ed`) merged locally with PR #149, neither merged yet |
+| [EXE-8](scenarios/execution/EXE-8.md) | A failed sponsored VRC25 transaction is charged the same by the creator and every importer | 3 | Written; fails on vic-geth `3d79a29` (the miner skips the token fee import charges, so every node rejects the block and the chain halts); passing path not run yet: no fixed build |
 | [DAT-1](scenarios/data/DAT-1.md) | Fresh full node sync | 4 | Not started |
 | [DAT-2](scenarios/data/DAT-2.md) | Node restart keeps state | 4 | Not started |
 | [DAT-3](scenarios/data/DAT-3.md) | Export and import | 4 | Not started |

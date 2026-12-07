@@ -1,9 +1,9 @@
 # Status
 
-Last updated: 2026-12-07. Suite commit `426ec3b` (`main`) plus uncommitted EXE-7. The binaries in
-`.run/bin/` are a clean build of `163f80e`, a local merge of vic-geth PR #150 (`46885ed`) and PR #149
-(`5b88a38`) in a temporary worktree (`vicGethPath` in `BUILD_INFO` will not exist once it is removed);
-the Milestone 1 results below are from `db7b322`.
+Last updated: 2026-12-07. Suite commit `7ae7f64` (`main`) plus uncommitted EXE-8. The binaries in
+`.run/bin/` are a clean build of `3d79a29`, the tip of `buildonviction/vic-geth` `posv-v1.10.7` (PRs #146,
+#149, #150 merged on top of `ef9d5e7`), built from a temporary worktree (`vicGethPath` in `BUILD_INFO` will
+not exist once it is removed); the Milestone 1 results below are from `db7b322`.
 
 ## Summary
 
@@ -18,7 +18,7 @@ CON-1 and fixed by vic-geth PR #149, not merged yet. Milestones 3-5 have not sta
 |-----------|-------|
 | 1. Smoke | Built; not done: flaky (chain stall) |
 | 2. Consensus core | Started: CON-12 written; fails on `db7b322`, passes on vic-geth PR #148 (see [CON-12](#con-12-checkpoint-after-a-validator-set-change)). CON-1 written; fails on `ef9d5e7`, passes on vic-geth PR #149 (see [CON-1](#con-1-out-of-turn-replacement)) |
-| 3. Execution and RPC | Started: EXE-7 written; fails on `ef9d5e7`, passes on vic-geth PR #150 + PR #149 (see [EXE-7](#exe-7-special-transactions-are-mined-by-any-validator)) |
+| 3. Execution and RPC | Started: EXE-7 written; fails on `ef9d5e7`, passes on vic-geth PR #150 + PR #149 (see [EXE-7](#exe-7-special-transactions-are-mined-by-any-validator)). EXE-8 written; fails on `3d79a29`, no fix yet (see [EXE-8](#exe-8-failed-sponsored-vrc25-transaction)) |
 | 4. Data | Not started |
 | 5. Extended | Not started; `profiles/forks.json` (needed by CON-11) does not exist yet |
 
@@ -166,6 +166,42 @@ transaction is local only on the node that created it, so only its sender ever m
   through the same cap (sent to a non-mining node, they would never be mined); not tested, the registry
   is not in genesis.
 
+## EXE-8: Failed Sponsored VRC25 Transaction
+
+Added on 2026-12-07 to reproduce a reported vic-geth bug (not fixed): after
+Atlas, block import (`StateProcessor.Process`) calls `VictionProcessor.PostApplyTransaction` →
+`processZeroGas` → `PayTxFeeUsingToken` after each transaction, which moves the token's `minFee` from
+the sender to the issuer when a sponsored transaction fails. The miner (`commitTransaction`,
+`miner/worker.go:758` at `3d79a29`) applies transactions with `core.ApplyTransaction`, which does not.
+The creator's state root differs from every importer's, every node rejects the block, the transaction
+stays pending, and each next creator builds the same bad block: the chain halts.
+
+The suite gained the `vrc25` profile: the default profile plus the registry, deployed from vic-geth's
+`ZeroGas.bin`, and a hand-assembled fixture token (answers `issuer()`, reverts everything else) whose
+storage uses vic-geth's VRC25 layout. The test registers the token with the real `apply(token)` and
+sends a reverting `transfer` from a holder with a normal gas price.
+
+- vic-geth `3d79a29`: fails 2 of 2 runs.
+  - Run 1 (`.run/exe8-3d79a29-1.out`, `run-2026-12-07T08-05-53-453Z`): token registered in block 4;
+    all three validators built a block 6 carrying the call (`Commit new mining work number=6` once
+    each); every node rejected each one with `invalid merkle root`; every node's last import is 5;
+    liveness invariant fired at head 5.
+  - Run 2 (`.run/exe8-3d79a29-2.out`, `run-2026-12-07T08-07-22-357Z`, kept up): token registered in
+    block 15, head stuck at 17. `debug_getBadBlocks` lists two block-18 versions (`0x72775a1c…`,
+    `0x7a9a46fb…`), each carrying only the call, both with state root `0x24024ec5…`; importers
+    computed `0x62ac3f2e…`. Each validator's pending block 18 has the same root `0x24024ec5…`, and in
+    it the sponsored path ran (holder VIC unchanged, registry capacity −5,727,250,000,000 = 22,909 gas ×
+    `vrc25GasPrice`) but the holder's and issuer's token balances are unchanged, where import moves
+    `minFee` (1 token) (`.run/exe8-3d79a29-2-pending-state.out`). Scripts: `.run/exe8-pending-state.ts`,
+    `.run/exe8-badblock-state.ts`, `.run/exe8-creator-state.ts`.
+- Not verified:
+  - The passing path (criteria 1-3) and the can-fail check of the fee oracle on a network: both need
+    a vic-geth build that fixes the miner. `expectedTokenFee` is covered by unit tests only.
+  - The importers' post-state was not read (they rejected the block); the token fee as the only
+    difference is inferred from the code path, the identical miner roots, and the pending state.
+  - The creators never stored their sealed blocks (read by hash: `header for hash not found`), so
+    the miner's state was read from the pending block.
+
 ## Next Steps
 
 1. Merge vic-geth PR #149, rebuild with `bun run build` from `../vic-geth`, and rerun CON-1 once on
@@ -173,6 +209,8 @@ transaction is local only on the node that created it, so only its sender ever m
 2. Run `bun test tests/smoke` 5 times in a row with no retries to close Milestone 1.
 3. Continue Milestone 2 (CON-2..CON-5, CON-8, CON-10).
 4. Merge vic-geth PR #150, then rerun EXE-7 once on the merged commit.
+5. Once vic-geth fixes the miner's VRC25 fee handling, run EXE-8 on it (5 in a row) and do its
+   can-fail check.
 
 ## Open Questions
 

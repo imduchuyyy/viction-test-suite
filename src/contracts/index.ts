@@ -18,6 +18,23 @@ async function loadArtifact(dir: string, name: string): Promise<Artifact> {
 export const loadValidatorArtifact = () => loadArtifact("validator", "Validator");
 export const loadBlockSignerArtifact = () => loadArtifact("blocksigner", "BlockSigner");
 export const loadRandomizeArtifact = () => loadArtifact("randomize", "Randomize");
+export const loadZeroGasArtifact = () => loadArtifact("zerogas", "ZeroGas");
+
+/**
+ * VRC25 registry (vic-geth's ZeroGas contract): issuers register tokens and fund their capacity.
+ * JSON form: abitype's human-readable parser rejects a function named `apply`.
+ */
+export const zeroGasAbi = [
+  { type: "function", name: "apply", stateMutability: "payable", inputs: [{ name: "token", type: "address" }], outputs: [] },
+  { type: "function", name: "getTokenCapacity", stateMutability: "view", inputs: [{ name: "token", type: "address" }], outputs: [{ name: "", type: "uint256" }] },
+  { type: "function", name: "minCap", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "uint256" }] },
+] as const;
+
+/** The fixture VRC25 token's one working call, plus the call scenarios send to make it fail. */
+export const vrc25FixtureAbi = parseAbi([
+  "function issuer() view returns (address)",
+  "function transfer(address to, uint256 value) returns (bool)",
+]);
 
 /** Validator contract functions used by tests and oracles: views, and the calls scenarios send. */
 export const validatorAbi = parseAbi([

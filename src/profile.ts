@@ -25,6 +25,26 @@ export interface Profile {
   };
   /** Genesis balance of each funded account, in VIC. */
   fundedBalance: string;
+  /** When set, the genesis also holds the VRC25 registry and a fixture VRC25 token. */
+  vrc25?: Vrc25Profile;
+}
+
+/** VRC25 genesis setup. Token amounts are in whole tokens (18 decimals); VIC amounts in VIC. */
+export interface Vrc25Profile {
+  /** Address of the fixture token. */
+  token: string;
+  /** Index into the test accounts of the token's issuer. */
+  issuerAccount: number;
+  /** Index into the test accounts of the account holding the token. */
+  holderAccount: number;
+  /** The token's minFee. */
+  minFee: string;
+  /** The holder's genesis token balance. */
+  holderBalance: string;
+  /** The registry's minCap constructor argument, in VIC. */
+  registryMinCap: string;
+  /** VIC the issuer sends with the registry's apply(token). */
+  applyValue: string;
 }
 
 export async function loadProfile(name = "default"): Promise<Profile> {
