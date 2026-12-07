@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkpointOf, isCheckpoint, isGapBlock, isSignBlock, nextGapBlock, rewardWindow } from "../../src/chain/epoch.ts";
+import { blocksToNextCheckpoint, checkpointOf, isCheckpoint, isGapBlock, isSignBlock, nextGapBlock, rewardWindow } from "../../src/chain/epoch.ts";
 
 describe("epoch math (epoch 30, gap 5)", () => {
   test("checkpoints", () => {
@@ -9,6 +9,10 @@ describe("epoch math (epoch 30, gap 5)", () => {
     expect(checkpointOf(29, 30)).toBe(0);
     expect(checkpointOf(30, 30)).toBe(30);
     expect(checkpointOf(59, 30)).toBe(30);
+  });
+
+  test("blocks to the next checkpoint", () => {
+    expect([0, 28, 29, 30].map((n) => blocksToNextCheckpoint(n, 30))).toEqual([30, 2, 1, 30]);
   });
 
   test("gap block is epoch - gap within each epoch", () => {

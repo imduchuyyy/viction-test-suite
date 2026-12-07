@@ -25,6 +25,7 @@ export interface PosvHeader {
   parentHash: Hex;
   coinbase: Address;
   stateRoot: Hex;
+  difficulty: number;
   timestamp: number;
   extraData: Hex;
   nonce: Hex;
@@ -60,6 +61,7 @@ export function decodeBlockRlp(blockRlp: Hex): PosvHeader {
     parentHash: h[0]!,
     coinbase: getAddress(h[2]!),
     stateRoot: h[3]!,
+    difficulty: asNumber(h[7]!),
     number: asNumber(h[8]!),
     timestamp: asNumber(h[11]!),
     extraData: h[12]!,

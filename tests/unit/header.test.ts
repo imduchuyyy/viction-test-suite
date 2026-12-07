@@ -35,7 +35,7 @@ function headerItems(extra: Hex, posvFields: Hex[]): Hex[] {
     zeroHash, // txHash
     zeroHash, // receiptHash
     pad("0x", { size: 256 }), // bloom
-    "0x01", // difficulty
+    "0x03", // difficulty
     numberToHex(30), // number
     numberToHex(84_000_000), // gasLimit
     "0x", // gasUsed
@@ -85,6 +85,7 @@ describe("block RLP decoding and seal recovery", () => {
 
     expect(h.hash).toBe(keccak256(toRlp(items)));
     expect(h.number).toBe(30);
+    expect(h.difficulty).toBe(3);
     expect(h.newAttestors).toBe(newAttestors);
     expect(h.attestor).toBe(attestorSig);
     expect(h.penalties).toBe(v1);

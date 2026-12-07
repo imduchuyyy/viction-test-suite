@@ -31,6 +31,8 @@ export interface NetworkNode {
   pid: number;
   /** Etherbase of a validator node. */
   account?: KeyedAccount;
+  /** Set by stopNode: the node was stopped on purpose and is left out of waits and invariant checks. */
+  stopped?: boolean;
 }
 
 /** Everything about a running network, persisted as <runDir>/network.json. */
@@ -191,22 +193,41 @@ export async function assertNodeAlive(node: NetworkNode): Promise<void> {
   }
 }
 
-/** Wait until every node's head is at least `height`; fails fast if a node exits. */
-export async function waitForHeight(network: Network, height: number): Promise<void> {
-  const head = Number(await rpc<Hex>(network.fullNode.rpcUrl, "eth_blockNumber"));
-  // Allow three periods per block plus the longest out-of-turn wait, so a slow block doesn't fail the wait.
-  const timeoutMs = Math.max(0, height - head) * network.profile.posv.period * 3000 + 60_000;
+/** Nodes not stopped with stopNode. */
+export function runningNodes(network: Network): NetworkNode[] {
+  return network.nodes.filter((n) => !n.stopped);
+}
+
+/**
+ * Stop one node (SIGTERM, SIGKILL after a grace period) and wait for its process to exit. The node is
+ * marked stopped first, so waits and the invariant monitor stop querying it before it goes away.
+ */
+export async function stopNode(node: NetworkNode): Promise<void> {
+  node.stopped = true;
+  await stopProcess(node.pid);
+  if (isAlive(node.pid)) throw new Error(`${node.name} (pid ${node.pid}) is still alive after stopping it`);
+}
+
+/**
+ * Wait until every running node's head is at least `height`; fails fast if a running node exits.
+ * The default timeout allows three periods per block plus the longest out-of-turn wait.
+ */
+export async function waitForHeight(network: Network, height: number, timeoutMs?: number): Promise<void> {
+  if (timeoutMs === undefined) {
+    const head = Number(await rpc<Hex>(network.fullNode.rpcUrl, "eth_blockNumber"));
+    timeoutMs = Math.max(0, height - head) * network.profile.posv.period * 3000 + 60_000;
+  }
   await waitFor(
     async () => {
       const heads = await Promise.all(
-        network.nodes.map(async (node) => {
+        runningNodes(network).map(async (node) => {
           await assertNodeAlive(node);
           return Number(await rpc<Hex>(node.rpcUrl, "eth_blockNumber"));
         }),
       );
       return Math.min(...heads) >= height ? true : undefined;
     },
-    { timeoutMs, intervalMs: 500, what: `all nodes to reach block ${height}` },
+    { timeoutMs, intervalMs: 500, what: `all running nodes to reach block ${height}` },
   );
 }
 

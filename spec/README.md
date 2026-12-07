@@ -182,7 +182,7 @@ that the method agrees with itself.
 | [SMK-4](scenarios/smoke/SMK-4.md) | Rewards at checkpoint | 1 | Written; flaky (chain stall) |
 | [SMK-5](scenarios/smoke/SMK-5.md) | Basic transfer and contract call | 1 | Written; flaky (chain stall) |
 | [SMK-6](scenarios/smoke/SMK-6.md) | posv RPC sanity | 1 | Written; flaky (chain stall) |
-| [CON-1](scenarios/consensus/CON-1.md) | Out-of-turn replacement | 2 | Not started |
+| [CON-1](scenarios/consensus/CON-1.md) | Out-of-turn replacement | 2 | Written; fails on vic-geth `ef9d5e7` (no block is built for a missed turn when the txpool is empty); passes 5 in a row on the fix in vic-geth PR #149 (`5b88a38`), not merged yet |
 | [CON-2](scenarios/consensus/CON-2.md) | New candidate joins the validator set | 2 | Not started |
 | [CON-3](scenarios/consensus/CON-3.md) | Unvote, resign, and withdraw | 2 | Not started |
 | [CON-4](scenarios/consensus/CON-4.md) | Penalty | 2 | Not started |
@@ -193,7 +193,7 @@ that the method agrees with itself.
 | [CON-9](scenarios/consensus/CON-9.md) | Partition and heal | 4 | Not started |
 | [CON-10](scenarios/consensus/CON-10.md) | Validator restart | 2 | Not started |
 | [CON-11](scenarios/consensus/CON-11.md) | Fork transitions | 5 | Not started; needs `profiles/forks.json`, which doesn't exist yet |
-| [CON-12](scenarios/consensus/CON-12.md) | Checkpoint after a validator-set change | 2 | Written; fails on vic-geth `db7b322` (checkpoint lists the old validators); passes 5 in a row on the fix in vic-geth PR #148 (`e3d9b37`), not merged yet |
+| [CON-12](scenarios/consensus/CON-12.md) | Checkpoint after a validator-set change | 2 | Written; fails on vic-geth `db7b322` (checkpoint lists the old validators); passes 5 in a row on the fix in vic-geth PR #148 (`e3d9b37`), merged as `ef9d5e7` |
 | [EXE-1](scenarios/execution/EXE-1.md) | Special transactions | 3 | Not started |
 | [EXE-2](scenarios/execution/EXE-2.md) | Normal txpool behaviour | 3 | Not started |
 | [EXE-3](scenarios/execution/EXE-3.md) | Ethereum compatibility | 3 | Not started |

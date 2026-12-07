@@ -9,6 +9,11 @@ export function checkpointOf(number: number, epoch: number): number {
   return number - (number % epoch);
 }
 
+/** Blocks from `number` to the next checkpoint after it (1 when `number + 1` is the checkpoint). */
+export function blocksToNextCheckpoint(number: number, epoch: number): number {
+  return epoch - (number % epoch);
+}
+
 /** The block where the next epoch's validator snapshot is taken. */
 export function isGapBlock(number: number, epoch: number, gap: number): boolean {
   return number % epoch === epoch - gap;

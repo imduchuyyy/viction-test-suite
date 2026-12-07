@@ -3,12 +3,13 @@ import { isCheckpoint } from "../chain/epoch.ts";
 import { EXTRA_SEAL, EXTRA_VANITY, validatorsFromExtra } from "../chain/header.ts";
 import { publicClientFor } from "../client/clients.ts";
 import type { Genesis } from "../genesis/index.ts";
-import type { Network } from "../network/network.ts";
+import { type Network, runningNodes } from "../network/network.ts";
 import { expectedReward } from "../oracle/rewards.ts";
+import { CHECKPOINT_OUT_OF_TURN_WAIT_SECONDS } from "../oracle/turn.ts";
 import { rpc } from "../rpc.ts";
 
-/** Longest out-of-turn wait in the PoSV miner (miner/worker_posv.go, at checkpoints). */
-const MAX_OUT_OF_TURN_WAIT_MS = 20_000;
+/** Longest one-hop out-of-turn wait in the PoSV miner (at checkpoints). */
+const MAX_OUT_OF_TURN_WAIT_MS = CHECKPOINT_OUT_OF_TURN_WAIT_SECONDS * 1000;
 /** Blocks below the lowest head that are left unchecked, so a short reorg isn't reported as disagreement. */
 const CONFIRMATIONS = 3;
 /** Consecutive failed ticks (RPC errors) before the monitor reports them as a violation. */
@@ -35,7 +36,7 @@ export function saigonFundAt(genesis: Genesis, n: number): bigint {
 }
 
 /**
- * Checks spec §6 in the background while scenarios run:
+ * Checks spec §6 in the background while scenarios run, on the nodes not stopped with stopNode:
  * - agreement: every node has the same block hash and state root at every height all have reached
  *   (minus a few confirmations);
  * - liveness: the head advances at least once every period × validators + the out-of-turn wait;
@@ -105,7 +106,7 @@ export class InvariantMonitor {
   }
 
   private async tick(): Promise<void> {
-    const heads = await Promise.all(this.network.nodes.map(async (n) => Number(await rpc<Hex>(n.rpcUrl, "eth_blockNumber"))));
+    const heads = await Promise.all(runningNodes(this.network).map(async (n) => Number(await rpc<Hex>(n.rpcUrl, "eth_blockNumber"))));
     const max = Math.max(...heads);
     if (max > this.maxHead) {
       this.maxHead = max;
@@ -121,9 +122,8 @@ export class InvariantMonitor {
 
   /** Fetch everything about block n first, then judge it; throws (and leaves n unchecked) on fetch errors. */
   private async checkBlock(n: number): Promise<void> {
-    const blocks = await Promise.all(
-      this.network.nodes.map((node) => rpc<BlockSummary>(node.rpcUrl, "eth_getBlockByNumber", [numberToHex(n), false])),
-    );
+    const nodes = runningNodes(this.network);
+    const blocks = await Promise.all(nodes.map((node) => rpc<BlockSummary>(node.rpcUrl, "eth_getBlockByNumber", [numberToHex(n), false])));
     const prevSupply = this.supplyAtChecked ?? (await this.totalSupply(n - 1));
     const supply = await this.totalSupply(n);
     const reward = await expectedReward(this.archive, this.network.genesis, n);
@@ -131,8 +131,7 @@ export class InvariantMonitor {
     const ref = blocks[0]!;
     blocks.forEach((b, i) => {
       if (b.hash !== ref.hash || b.stateRoot !== ref.stateRoot) {
-        const name = this.network.nodes[i]!.name;
-        this.violation(`agreement: block ${n} on ${name} is ${b.hash}/${b.stateRoot}, ${this.network.nodes[0]!.name} has ${ref.hash}/${ref.stateRoot}`);
+        this.violation(`agreement: block ${n} on ${nodes[i]!.name} is ${b.hash}/${b.stateRoot}, ${nodes[0]!.name} has ${ref.hash}/${ref.stateRoot}`);
       }
     });
 
