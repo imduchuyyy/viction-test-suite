@@ -1,24 +1,27 @@
 # Status
 
-Last updated: 2026-12-07. Suite commit `7ae7f64` (`main`) plus uncommitted EXE-8. The binaries in
-`.run/bin/` are a clean build of `3d79a29`, the tip of `buildonviction/vic-geth` `posv-v1.10.7` (PRs #146,
-#149, #150 merged on top of `ef9d5e7`), built from a temporary worktree (`vicGethPath` in `BUILD_INFO` will
-not exist once it is removed); the Milestone 1 results below are from `db7b322`.
+Last updated: 2026-12-08 (midday). `.run/bin/` currently holds the PR #152 build (`3d79a29` dirty, diff in `.run/self-attest-v2.patch`), not plain `3d79a29`. Suite commit `46efbf6` (`main`) plus uncommitted Milestone 2 work
+(CON-2, CON-3, CON-4, CON-5, CON-8, CON-10, their oracles, and harness changes). The binaries in `.run/bin/`
+are a clean build of `3d79a29`, the tip of `buildonviction/vic-geth` `posv-v1.10.7` (PRs #146, #148, #149,
+#150 merged), built from a temporary worktree (`vicGethPath` in `BUILD_INFO` will not exist once it is
+removed). The Milestone 1 results below are from `db7b322`.
 
 ## Summary
 
-Milestone 1 (smoke) is built but not done: SMK-1..6 pass in some runs, but the chain stops producing
-blocks partway through a run, so the "5 passes in a row" criterion is not met. That stall is the current
-blocker: a vic-geth miner bug (out-of-turn blocks are not built when the txpool is empty), reproduced by
-CON-1 and fixed by vic-geth PR #149, not merged yet. Milestones 3-5 have not started.
+Every Milestone 2 scenario is now written. CON-8 passes 5 in a row on `3d79a29`. CON-2 and CON-10 pass in
+some runs; CON-3 fails on an oracle mistake that is fixed but not yet rerun on a network; CON-4 and CON-5
+have not passed yet. Every failure on `3d79a29` traced so far is a vic-geth bug, not a test or harness
+problem: the main one is a chain stall when a block's creator is its own attestor
+(see [Current Blockers](#current-blockers)). Fixing vic-geth is the team's job; the suite records the
+evidence. Milestone 1 is still not done (5 smoke passes in a row not met). Milestones 4-5 have not started.
 
 ## Milestones ([SPEC §10](../spec/README.md#10-milestones))
 
 | Milestone | State |
 |-----------|-------|
 | 1. Smoke | Built; not done: flaky (chain stall) |
-| 2. Consensus core | Started: CON-12 written; fails on `db7b322`, passes on vic-geth PR #148 (see [CON-12](#con-12-checkpoint-after-a-validator-set-change)). CON-1 written; fails on `ef9d5e7`, passes on vic-geth PR #149 (see [CON-1](#con-1-out-of-turn-replacement)) |
-| 3. Execution and RPC | Started: EXE-7 written; fails on `ef9d5e7`, passes on vic-geth PR #150 + PR #149 (see [EXE-7](#exe-7-special-transactions-are-mined-by-any-validator)). EXE-8 written; fails on `3d79a29`, no fix yet (see [EXE-8](#exe-8-failed-sponsored-vrc25-transaction)) |
+| 2. Consensus core | All scenarios written; not done: see [Milestone 2 Results](#milestone-2-results). CON-12 passes on PR #148 (merged); CON-1 passes on PR #149 (merged; not rerun on `3d79a29`) |
+| 3. Execution and RPC | Started: EXE-7 written; fails on `ef9d5e7`, passes on vic-geth PR #150 + PR #149 (see [EXE-7](#exe-7-special-transactions-are-mined-by-any-validator)). EXE-8 written; fails on `3d79a29`; vic-geth PR #151 (open) addresses it (see [EXE-8](#exe-8-failed-sponsored-vrc25-transaction)) |
 | 4. Data | Not started |
 | 5. Extended | Not started; `profiles/forks.json` (needed by CON-11) does not exist yet |
 
@@ -50,11 +53,96 @@ Smoke runs from 2026-12-01; outputs are in `.run/*.out`:
 | `canfail.out` | `run-2026-12-01T10-20-15-370Z` | SMK-4 and the supply invariant fail as intended; read as the SPEC §9 deliberately-broken-oracle check (inferred from the output, not recorded) |
 | `final.out` | `run-2026-12-01T10-23-18-537Z` | 5 pass, 2 fail: chain stalled at block 67 (SMK-6, invariants) |
 
-## Current Blocker: Chain Stall
+## Current Blockers
 
-The liveness invariant fires (`head stuck at N for more than 26000ms`) and no node produces another
-block afterwards. Diagnosed on 2026-12-03 from the saved logs: a vic-geth miner bug, not a harness
-problem. Not fixed. A stall needs two things at once:
+All are vic-geth bugs on `3d79a29`, for the team to fix. Open PRs: #152 for blocker 1 (2026-12-08), #151 for blocker 4.
+
+### 1. Self-attested blocks stall the chain (main blocker)
+
+The creator → attestor pairing makes every listed validator its own attestor in a fixed set of blocks:
+the N blocks of each N² whose offset `((n % epoch) / N) % N` is N − 1 (N listed validators), so the
+attestor indices satisfy `a_i ≡ i + 1 (mod N)`. Seen on chain in CON-2
+(`.run/con2-1.out`, `run-2026-12-07T10-24-16-539Z`, 3 listed validators): blocks 66-68 and 75-77 are each
+attested by their own creator, every other block by another validator. The miner never attests its own
+block, so such a block is attested only if a peer happens to relay it back to its creator; when none
+does, only an out-of-turn creator can continue. With two active creators, that one is blocked by the
+recency rule (`Signed recently ... recentsLimit=2`; the limit counts the snapshot's signers, which still
+include a penalized validator), and the chain stops for good.
+
+Stalls traced to it (by elimination: every other listed validator logged `Relay propagated block`, which
+the fetcher does when it is not the block's attestor):
+
+| Run | Stuck after | Active creators | Note |
+|-----|-------------|-----------------|------|
+| `con10-5` `run-2026-12-07T09-58-52-486Z` | 45 | 3 | block 46: validator-0 and validator-1 each self-paired; validator-2 `Signed recently` |
+| `con4-1` `run-2026-12-07T10-17-36-251Z` | 55 | 2 (validator-1 not mining) | block 56 by validator-0, never attested; validator-2 `Signed recently` |
+| `con5-1` keeps signing `run-2026-12-07T10-27-03-298Z` | 122 | 2 (validator-1 penalized) | block 123 by validator-2, never attested; validator-0 `Signed recently` |
+| `con5-1` stops signing `run-2026-12-07T10-37-01-793Z` | 82 | 2 (validator-1 penalized, stopped) | block 83 by validator-2, never attested; validator-0 `Signed recently` |
+| `con3-4` `run-2026-12-08T02-52-17-159Z` | 32 | 2 (validator-2 resigned, left at checkpoint 30) | block 33 (offset 1 = N − 1) by validator-1, never attested; validator-0 and validator-2 relayed it; validator-0 `Signed recently` (`signers=2`) |
+
+Any scenario that runs past block 30 with two active creators (CON-3, CON-4, CON-5) can only pass when every
+self-paired block happens to be relayed back. Not checked: why the indices take this shape (randomize
+secrets, possibly related to open PR #142), and how legacy Viction attests a self-paired block.
+
+Fix: vic-geth PR #152 (draft, branch `imduchuyyy:v1.10.7-fix-posv-self-attest`, commit `ddbdd623b`; CI
+passed). `Seal` adds the attestor signature when the creator is its own assigned attestor, and the handler
+imports such a mined block through the node's own fetcher (origin `self`), so `UpdateValidators` and the
+block-sign and randomize transactions run as for a propagated block. Correction to the description above:
+the fetcher's M2 path does let a creator attest its own block, but only when gossip brings the block back.
+Results on the PR build (`.run/self-attest-v2.patch` on `3d79a29`, outputs `.run/*-selfattest2-1.out`,
+no sleep): CON-3, CON-4, CON-2 and smoke passed; CON-5 "stops signing" passed and "keeps signing" failed on
+blocker 5. Every run imported 6-53 self-attested blocks (`Importing propagated block peer=self`), with no
+`invalid attestor` or bad blocks. An earlier version that wrote the block in the miner (`.run/self-attest-v1.patch`)
+passed CON-3 and CON-4 (`*-selfattest-1.out`) but skipped `UpdateValidators` at gap blocks; dropped.
+
+### 2. The chain never starts when validator-0 seals block 1 before it has peers
+
+`preCommitNewWorkForPosv` (`miner/worker_posv.go:54-56`) refuses out-of-turn work when the parent is the
+genesis (`parentIdx == -1`), so only validator-0 may create block 1. The miner only broadcasts a sealed
+block (`miner/worker.go:616-619`) and then skips its parent for good (`posvLastParentCommitHash`,
+`worker.go:924-926`, `1094-1095`). In `con10-3` (`run-2026-12-07T09-50-58-716Z`) validator-0 committed block 1 at
+16:51:03 with no peers (the others' first dials hit it before its listener was up; they redialed 35s
+later), and no block was ever produced. This also explains EXE-7's run 5 on PR #150.
+
+### 3. A node catching up across a checkpoint stalls for about 20 minutes
+
+`insertChain` calls `it.peek()` (`core/blockchain.go:1883`) to prefetch the next block, which waits for
+that header's verification; `Posv.VerifyHeaders` (`consensus/posv/verifier.go:56-85`) holds a checkpoint's
+verification until `CurrentBlock() ≥ checkpoint − 1`, which cannot happen until the peek returns. It gives
+up after 600 × `period` (20 minutes here). In `con8-1` (`run-2026-12-07T09-38-39-185Z`) restarted validator-2 imported
+up to 28 and logged `Waiting for gap block to be available checkpoint=30 requiredBlock=29 currentBlock=28`
+every 2s until the run ended. Any node syncing a batch that holds a checkpoint and its parent should hit it
+(DAT-1, a fresh full-node sync, will). CON-5 and CON-8 are designed around it.
+
+### 4. EXE-8: the miner skips the failed sponsored transaction fee
+
+See [EXE-8](#exe-8-failed-sponsored-vrc25-transaction); PR #151 (open) addresses it.
+
+### 5. A penalized validator's block-sign transactions are never mined
+
+Found in `con5-selfattest2-1` "keeps signing" (`run-2026-12-08T04-23-34-849Z`, PR #152 build). The txpool exempts
+zero-gas-price special transactions only from `IsPosvSigner` addresses (`core/tx_pool_posv.go:51-54`), and
+`IsPosvSigner` (`eth/backend_viction.go`) counts only the validators listed in the current checkpoint. A penalized
+validator is not listed, so the other nodes' pools treat its sign transactions as underpriced, and it creates no
+blocks itself, so it can never come back by signing. Checkpoint 150 penalized it again, matching the oracle.
+Evidence: the blocks after each sign block carry 3 sign transactions before the penalty (32-52) and 2 after it
+(62-132), also after validator-1 resumed mining at 130, while validator-1 logged a submitted sign transaction
+every 10 s throughout. The other nodes do not log the rejection at this verbosity.
+
+Root cause: two definitions of "signer". The signing node uses `IsEligibleValidator` (`snapshot.Signers`, the
+full candidate set from `UpdateValidators`, penalized validators included), so it submits; every other node's
+pool uses `IsPosvSigner` (the current checkpoint's list, penalized validators excluded) in all three gates
+(`validateTx` underpriced check, `posvTryPromoteSpecial`, `Pending(true)`). Legacy Viction (`BuildOnViction/victionchain`
+`master` `31fe7cb935`) uses one definition: `txPool.IsSigner` reads `snap.Signers` (`eth/backend.go:576-593`), which
+`UpdateM1` fills at each gap block with the top `MaxMasternodes` candidates by stake, with no penalty filter
+(`core/blockchain.go:2542`, `consensus/posv/posv.go:926`). So legacy pools admit a penalized candidate's sign
+transactions and the comeback works. `IsPosvSigner` came with `329554b30` ("txpool: handle posv special
+transactions", 2026-11-13), with no stated reason for the checkpoint list. Consequence on vic-geth: after one
+penalty, a candidate is penalized again at every comeback checkpoint and never returns, even while online.
+
+### History: the 2026-12-03 stall diagnosis
+
+Cause 2 below was fixed by PR #149 (merged); trigger 1 is blocker 1 above. A stall needed two things at once:
 
 1. **Trigger: the in-turn block is never attested.** The creator → attestor pairing
    (`getCreatorAttestorPairs` in vic-geth `internal/victionapi/validator.go`) shifts by
@@ -202,15 +290,48 @@ sends a reverting `transfer` from a holder with a normal gas price.
   - The creators never stored their sealed blocks (read by hash: `header for hash not found`), so
     the miner's state was read from the pending block.
 
+## Milestone 2 Results
+
+All on vic-geth `3d79a29`; outputs in `.run/<name>.out`. Harness changes: `restartNode`, `setMining`
+(the `miner` RPC API), standby validator nodes (`standbyValidators`, `profiles/join.json`), and staking calls
+in `validatorAbi`. New oracles: `src/oracle/penalties.ts`, `src/oracle/finality.ts`, `src/oracle/fees.ts`.
+
+| Scenario | Runs | Result |
+|----------|------|--------|
+| CON-8 | `con8-2` … `con8-6` | 5 in a row passed (runs `run-2026-12-07T09-44-24-991Z` … `run-2026-12-07T10-13-09-976Z`). `con8-1` failed on the first design, which stopped a validator too late and hit blocker 3; redesigned |
+| CON-10 | `con10-1` … `con10-5` | 3 of 5 passed; `con10-3` blocker 2, `con10-5` blocker 1 |
+| CON-2 | `con2-1` | 1 of 1 passed (D in turn and attesting; validator-2 cut) |
+| CON-3 | `con3-1`, `con3-4` | `con3-4` (on power, no sleep in the power log) failed on blocker 1: after the resign, checkpoint 30 lists two validators and the chain stopped at 32, before the withdraw and checkpoint checks. The vote, unvote, and resign steps passed. `con3-1` failed on an oracle mistake: the owner owns every validator, so the withdraw fee went back to it (`rewardValidatorOwner`). Fixed with `feesCreditedTo` (`src/oracle/fees.ts`), which finds the fee recipient from the creator recovered from the seal: PoSV's Prepare zeroes `header.Coinbase` (`consensus/posv/posv.go:338`) and the EVM's coinbase is `Engine().Author(header)` (`core/evm.go:46-47`). Not rerun on a network. The voter's withdraw and both delay checks passed |
+| CON-4 | `con4-1` | Failed: blocker 1 at 55 |
+| CON-5 | `con5-1` | Both cases failed: blocker 1 at 122 and at 82. Checkpoints 60, 90, 120 showed the expected penalties and lists before the stall |
+| PR #152 build | `con3-selfattest2-1`, `con4-selfattest2-1`, `con5-selfattest2-1`, `con2-selfattest2-1`, `smoke-selfattest2-1` | CON-3, CON-4, CON-2, smoke passed; CON-5 "stops signing" passed, "keeps signing" failed on blocker 5. Not counted toward 5 in a row on `3d79a29` |
+
+Invalid runs: `con3-2`, `con4-2`, `con8-canfail`, `con5-2` (from 17:48) ran while the laptop slept with its
+lid closed (`pmset -g log`: sleep at 17:57:07 and 18:02:21-18:06:18, then repeatedly until 19:04); every node
+stopped logging for the same minutes. Not counted. `con3-3` (2026-12-08 03:57, `run-2026-12-07T20-57-52-105Z`)
+is invalid for the same reason: on battery, the Mac slept from 03:58:35 to 04:01:41 (`Maintenance Sleep`) even
+with `caffeinate -dims` holding `PreventSystemSleep`, so the chain froze at block 20 and the vote receipt timed out.
+Runs need mains power and the lid open; `caffeinate` alone is not enough.
+
+Review fixes (fresh-subagent review of the Milestone 2 diff): the fee oracle first read `block.miner`, which is
+always zero in PoSV, and now uses the recovered creator; the penalty oracle throws when two or more creators
+are below the minimum, because vic-geth collects them from a Go map in random order; CON-10's second case
+throws a setup error when the checkpoint already exists when W stops, instead of passing vacuously. Not fixed,
+low risk: `restartNode` with no running node waits for an unreachable target; `admin_addPeer` makes the
+restarted pair static on both sides; `setMining(true)` can report a false error while the node syncs;
+`miner_stop` does not interrupt a seal in progress; a restarted stale validator may seal a side block.
+
+Not done yet: a valid can-fail check for each new oracle; one run each of smoke, CON-1, and CON-12 after
+the harness changes; 5 in a row for CON-2, CON-3, CON-10.
+
 ## Next Steps
 
-1. Merge vic-geth PR #149, rebuild with `bun run build` from `../vic-geth`, and rerun CON-1 once on
-   the merged commit.
-2. Run `bun test tests/smoke` 5 times in a row with no retries to close Milestone 1.
-3. Continue Milestone 2 (CON-2..CON-5, CON-8, CON-10).
-4. Merge vic-geth PR #150, then rerun EXE-7 once on the merged commit.
-5. Once vic-geth fixes the miner's VRC25 fee handling, run EXE-8 on it (5 in a row) and do its
-   can-fail check.
+1. With the machine kept awake (lid open, on power): rerun CON-3, the CON-8 can-fail check (finality
+   rounded up), and smoke, CON-1, and CON-12 once each.
+2. Can-fail checks for the penalty oracle (CON-4/CON-5) and the turn and pair checks (CON-2, CON-10).
+3. 5 in a row for CON-2, CON-3, CON-10; for CON-4 and CON-5 once blocker 1 is fixed.
+4. The team: fix blockers 1-3; PR #151 for blocker 4. Then rerun EXE-8 (5 in a row) and its can-fail check.
+5. Run `bun test tests/smoke` 5 times in a row to close Milestone 1 (blockers 1 and 2 affect it too).
 
 ## Open Questions
 

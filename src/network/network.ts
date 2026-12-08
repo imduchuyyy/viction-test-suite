@@ -13,11 +13,12 @@ import { rpc } from "../rpc.ts";
 import { assertPortsFree } from "./ports.ts";
 import { isAlive, isOurGeth, isOurGethSync, spawnDetached, stopProcess, tail } from "./process.ts";
 
-const RPC_APIS = "eth,net,web3,debug,txpool,admin,posv,posvdebug";
+const RPC_APIS = "eth,net,web3,debug,txpool,admin,miner,posv,posvdebug";
 const PASSWORD = "viction-test-suite";
 const CURRENT_FILE = resolve(RUN_ROOT, "current");
 
-export type NodeRole = "validator" | "full" | "archive";
+/** `standby`: a mining node whose etherbase is not a genesis candidate (profile.standbyValidators). */
+export type NodeRole = "validator" | "full" | "archive" | "standby";
 
 export interface NetworkNode {
   name: string;
@@ -29,7 +30,7 @@ export interface NetworkNode {
   wsUrl: string;
   enode: string;
   pid: number;
-  /** Etherbase of a validator node. */
+  /** Etherbase of a validator or standby node. */
   account?: KeyedAccount;
   /** Set by stopNode: the node was stopped on purpose and is left out of waits and invariant checks. */
   stopped?: boolean;
@@ -48,7 +49,10 @@ export interface Network extends NetworkState {
   profile: Profile;
   genesis: Genesis;
   accounts: Accounts;
+  /** Genesis validator nodes. */
   validators: NetworkNode[];
+  /** Standby validator nodes, empty unless the profile sets standbyValidators. */
+  standby: NetworkNode[];
   fullNode: NetworkNode;
   archiveNode: NetworkNode;
   /** Stop every node of this network. */
@@ -65,7 +69,9 @@ interface NodePlan {
 function planNodes(accounts: Accounts): NodePlan[] {
   const validators = accounts.validators.map((account, i): NodePlan => ({ name: `validator-${i}`, role: "validator", index: i, account }));
   const n = validators.length;
-  return [...validators, { name: "full", role: "full", index: n }, { name: "archive", role: "archive", index: n + 1 }];
+  // Standby nodes come last, so the other nodes keep their ports and node keys.
+  const standby = accounts.standby.map((account, i): NodePlan => ({ name: `standby-${i}`, role: "standby", index: n + 2 + i, account }));
+  return [...validators, { name: "full", role: "full", index: n }, { name: "archive", role: "archive", index: n + 1 }, ...standby];
 }
 
 function gethArgs(node: NetworkNode, chainId: number, passwordFile: string, nodeKeyHex: string): string[] {
@@ -87,7 +93,7 @@ function gethArgs(node: NetworkNode, chainId: number, passwordFile: string, node
     // Always log why peers are removed or dropped by the block fetcher; these are Debug-level in geth.
     "--vmodule", "p2p/server.go=4,eth/fetcher/block_fetcher.go=4",
   ];
-  if (node.role === "validator" && node.account) {
+  if ((node.role === "validator" || node.role === "standby") && node.account) {
     const addr = node.account.address;
     args.push("--mine", "--miner.etherbase", addr, "--unlock", addr, "--password", passwordFile, "--allow-insecure-unlock");
   }
@@ -113,7 +119,7 @@ export async function startNetwork(profileName: string, opts: StartOptions): Pro
   await killLeftovers();
 
   const profile = await loadProfile(profileName);
-  const accounts = deriveAccounts(profile.validators);
+  const accounts = deriveAccounts(profile.validators, profile.standbyValidators ?? 0);
   const runDir = resolve(RUN_ROOT, `run-${new Date().toISOString().replace(/[:.]/g, "-")}`);
   await mkdir(runDir, { recursive: true });
   console.log(`[network] run dir ${runDir}`);
@@ -172,6 +178,7 @@ export async function startNetwork(profileName: string, opts: StartOptions): Pro
     genesis,
     accounts,
     validators: nodes.filter((n) => n.role === "validator"),
+    standby: nodes.filter((n) => n.role === "standby"),
     fullNode: nodes.find((n) => n.role === "full")!,
     archiveNode: nodes.find((n) => n.role === "archive")!,
     stop: () => stopNodes(nodes),
@@ -206,6 +213,64 @@ export async function stopNode(node: NetworkNode): Promise<void> {
   node.stopped = true;
   await stopProcess(node.pid);
   if (isAlive(node.pid)) throw new Error(`${node.name} (pid ${node.pid}) is still alive after stopping it`);
+}
+
+/**
+ * Start a node stopped with stopNode again, with the same datadir, keys, and flags, and wait until it
+ * serves the genesis, has a peer, and has caught up with the head the running nodes had when it was
+ * started. Only then is it marked running again, so waits and the invariant monitor don't query it
+ * while it starts.
+ */
+export async function restartNode(network: Network, node: NetworkNode, timeoutMs = 120_000): Promise<void> {
+  if (!node.stopped) throw new Error(`${node.name} is not stopped`);
+  if (await isOurGeth(node.pid)) throw new Error(`${node.name} (pid ${node.pid}) is still running`);
+  const index = network.nodes.indexOf(node);
+  const heads = await Promise.all(runningNodes(network).map(async (n) => Number(await rpc<Hex>(n.rpcUrl, "eth_blockNumber"))));
+  const target = Math.min(...heads);
+  const passwordFile = resolve(network.runDir, "password");
+  node.pid = spawnDetached(gethArgs(node, network.profile.chainId, passwordFile, deriveNodeKey(index).keyHex), node.logPath);
+  await writeState(network);
+  // The node's static list holds only the nodes before it. The nodes after it redial it only after
+  // their dial backoff (about 35s since their failed dial at the stop), so the restarted node dials them.
+  const later = runningNodes(network).filter((n) => network.nodes.indexOf(n) > index);
+  let dialed = later.length === 0;
+  await waitFor(
+    async () => {
+      await assertNodeAlive(node);
+      const genesis = await rpc<{ hash: Hex }>(node.rpcUrl, "eth_getBlockByNumber", ["0x0", false]);
+      if (genesis.hash !== network.genesisHash) throw new WaitAbort(`${node.name} serves genesis ${genesis.hash}, expected ${network.genesisHash}`);
+      if (!dialed) {
+        for (const other of later) await rpc<boolean>(node.rpcUrl, "admin_addPeer", [other.enode]);
+        dialed = true;
+      }
+      const peers = await rpc<unknown[]>(node.rpcUrl, "admin_peers");
+      const head = Number(await rpc<Hex>(node.rpcUrl, "eth_blockNumber"));
+      return peers.length > 0 && head >= target ? true : undefined;
+    },
+    { timeoutMs, intervalMs: 500, what: `${node.name} to restart, get a peer, and catch up to block ${target}` },
+  );
+  node.stopped = false;
+  console.log(`[network] ${node.name} restarted (pid ${node.pid}) and caught up to block ${target}`);
+}
+
+/** Stop or start block creation on a validator node; the node keeps running, attesting, and signing blocks. */
+export async function setMining(node: NetworkNode, on: boolean): Promise<void> {
+  if (on) await rpc<null>(node.rpcUrl, "miner_start", []);
+  else await rpc<null>(node.rpcUrl, "miner_stop", []);
+  const mining = await rpc<boolean>(node.rpcUrl, "eth_mining");
+  if (mining !== on) throw new Error(`${node.name}: eth_mining is ${mining} after ${on ? "miner_start" : "miner_stop"}`);
+}
+
+/** Persist the network's nodes (PIDs included) to <runDir>/network.json, for cleanup by later runs. */
+async function writeState(network: Network): Promise<void> {
+  const state: NetworkState = {
+    runDir: network.runDir,
+    profileName: network.profileName,
+    build: network.build,
+    genesisHash: network.genesisHash,
+    nodes: network.nodes,
+  };
+  await Bun.write(resolve(network.runDir, "network.json"), JSON.stringify(state, null, 2));
 }
 
 /**

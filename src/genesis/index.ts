@@ -101,7 +101,7 @@ export async function generateGenesis(profile: Profile, accounts: Accounts, work
     [getAddress(viction.validatorBlockSignContract)]: { balance: "0x0", ...blockSignerState },
     [getAddress(viction.randomizerContract)]: { balance: "0x0", ...randomizeState },
   };
-  for (const account of [accounts.owner, ...accounts.validators, ...accounts.testAccounts]) {
+  for (const account of [accounts.owner, ...accounts.validators, ...accounts.testAccounts, ...accounts.standby]) {
     alloc[account.address] = { balance: funded };
   }
   if (profile.vrc25) Object.assign(alloc, await vrc25Alloc(profile.vrc25, viction, accounts, workDir));

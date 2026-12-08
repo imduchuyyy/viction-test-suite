@@ -5,6 +5,11 @@ import { ROOT } from "./config.ts";
 export interface Profile {
   /** Number of genesis validators. */
   validators: number;
+  /**
+   * Number of standby validator nodes: they run with --mine and a funded etherbase, but are not
+   * genesis candidates, so they create blocks only after a scenario makes them validators.
+   */
+  standbyValidators?: number;
   chainId: number;
   gasLimit: number;
   posv: { period: number; epoch: number; gap: number };

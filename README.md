@@ -24,6 +24,7 @@ bun install
 | `bun run build` | Build `geth` and `evm` from `VIC_GETH_PATH` into `.run/bin/` and record the commit in `.run/bin/BUILD_INFO` |
 | `bun test tests/unit` | Helper tests; the genesis test needs the binaries from `bun run build` |
 | `bun test tests/smoke` | Smoke tier (SMK-1..6), about 2.5 minutes |
+| `bun test tests/consensus/CON-4.test.ts` | One scenario; each consensus scenario starts its own network (3 to 15 minutes) |
 | `bun run up` | Start a network and leave it running; prints each node's RPC URL and log file |
 | `bun run down` | Stop the network started by `bun run up` |
 | `bun run typecheck` | TypeScript type check |
@@ -61,13 +62,15 @@ Every run gets a directory `.run/run-<timestamp>/`, which is kept after the run:
 
 ## How the network is built
 
-- **Genesis:** generated from `profiles/default.json` and the `viction` section of vic-geth's
-  `params/chainspecs/victest.json`. The validator, block-signer, and randomize contracts are deployed
-  by running vic-geth's shipped creation bytecode through `evm --create --dump`; the resulting runtime
-  code and storage go into the genesis alloc.
+- **Genesis:** generated from a profile in `profiles/` (`default.json` unless a test names another)
+  and the `viction` section of vic-geth's `params/chainspecs/victest.json`. The validator,
+  block-signer, and randomize contracts are deployed by running vic-geth's shipped creation bytecode
+  through `evm --create --dump`; the resulting runtime code and storage go into the genesis alloc.
 - **Accounts:** derived from the well-known test mnemonic (`test test ... junk`); never use them on a
   public network.
 - **Short epochs:** epoch 30, period 2s; the first reward is paid at block 60.
+- **Standby validators:** a profile's `standbyValidators` adds mining nodes (`standby-0`, ...) whose
+  funded etherbase is not a genesis candidate; scenarios make them validators by proposing them.
 
 ## How the tests check results
 

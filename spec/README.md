@@ -51,6 +51,7 @@ viction-test-suite/
 ├── profiles/                   # network profiles: validator count, PoSV/Viction params, forks
 │   ├── default.json
 │   ├── forks.json
+│   ├── join.json               # default plus one standby validator and validatorMaxCount 3 (CON-2)
 │   └── vrc25.json              # default plus the VRC25 registry and a fixture token (EXE-8)
 ├── src/
 │   ├── build/                  # go build of geth + evm into .run/bin
@@ -75,6 +76,9 @@ viction-test-suite/
 
 - **Nodes:** N validators (default 3) plus 1 non-mining full node (RPC client, sync target) and
   1 archive node (`--gcmode archive`). Every node is a `geth` process from `.run/bin/`.
+  A profile can add standby validator nodes (`standbyValidators`): they mine with a funded etherbase
+  that is not a genesis candidate, so they create blocks only once a scenario makes them validators.
+  They come after the other nodes, which keep their ports and node keys.
 - **Peering:** fixed node keys (`--nodekeyhex`) and a generated `static-nodes.json`, with
   `--nodiscover`. No bootnode. Each node lists only the nodes started before it, so exactly one side
   dials each pair: when two vic-geth nodes dial each other at the same moment, both connections are
@@ -89,13 +93,17 @@ viction-test-suite/
   blocks for attestation instead of importing them. A single node never signs, so at least two
   validators must be connected.
 - **RPC:** HTTP and WebSocket on `127.0.0.1`, ports from `PORT_BASE` (default 21000), 10 per node.
-  APIs enabled: `eth,net,web3,debug,txpool,admin,posv,posvdebug`, plus `--graphql` on the full node.
+  APIs enabled: `eth,net,web3,debug,txpool,admin,miner,posv,posvdebug`, plus `--graphql` on the full node.
 - **One network at a time:** starting a network stops geth processes left over from earlier runs.
 - **Logs:** peer removals (`p2p/server.go`) and block-fetcher drops are always logged at debug level,
   whatever `GETH_VERBOSITY` is.
 - **Fault injection:**
   - pause and resume: `SIGSTOP` / `SIGCONT`;
   - stop: `SIGTERM`; crash: `SIGKILL`;
+  - restart: start a stopped node again with the same datadir, keys, and flags; it dials the nodes
+    after it in the static-peer order itself, since they redial it only after their dial backoff;
+  - stop and start block creation on a running validator: `miner_stop` / `miner_start`. The node
+    still attests blocks and sends block-sign transactions;
   - partition: `admin_removePeer` on **both** ends of every link that crosses the cut, because
     `RemovePeer` only removes the static entry on the node it's called on and the other end would
     redial; heal with `admin_addPeer`.
@@ -184,15 +192,15 @@ that the method agrees with itself.
 | [SMK-5](scenarios/smoke/SMK-5.md) | Basic transfer and contract call | 1 | Written; flaky (chain stall) |
 | [SMK-6](scenarios/smoke/SMK-6.md) | posv RPC sanity | 1 | Written; flaky (chain stall) |
 | [CON-1](scenarios/consensus/CON-1.md) | Out-of-turn replacement | 2 | Written; fails on vic-geth `ef9d5e7` (no block is built for a missed turn when the txpool is empty); passes 5 in a row on the fix in vic-geth PR #149 (`5b88a38`), not merged yet |
-| [CON-2](scenarios/consensus/CON-2.md) | New candidate joins the validator set | 2 | Not started |
-| [CON-3](scenarios/consensus/CON-3.md) | Unvote, resign, and withdraw | 2 | Not started |
-| [CON-4](scenarios/consensus/CON-4.md) | Penalty | 2 | Not started |
-| [CON-5](scenarios/consensus/CON-5.md) | Comeback | 2 | Not started |
+| [CON-2](scenarios/consensus/CON-2.md) | New candidate joins the validator set | 2 | Written; passed 1 of 1 on vic-geth `3d79a29`; 5 in a row not run yet |
+| [CON-3](scenarios/consensus/CON-3.md) | Unvote, resign, and withdraw | 2 | Written; first run failed on an oracle mistake (the withdraw fee returns to the owner of the block's validator), fixed, not rerun yet |
+| [CON-4](scenarios/consensus/CON-4.md) | Penalty | 2 | Written; fails on vic-geth `3d79a29`: the chain stalls at a block whose creator is its own attestor (see `.agents/status.md`) |
+| [CON-5](scenarios/consensus/CON-5.md) | Comeback | 2 | Written; fails on vic-geth `3d79a29`: the chain stalls at a block whose creator is its own attestor (see `.agents/status.md`) |
 | [CON-6](scenarios/consensus/CON-6.md) | TIPSigning penalty | 5 | Not started |
 | [CON-7](scenarios/consensus/CON-7.md) | Randomize | 5 | Not started |
-| [CON-8](scenarios/consensus/CON-8.md) | Finality | 2 | Not started |
+| [CON-8](scenarios/consensus/CON-8.md) | Finality | 2 | Passing: 5 in a row on vic-geth `3d79a29`; can-fail check not run yet |
 | [CON-9](scenarios/consensus/CON-9.md) | Partition and heal | 4 | Not started |
-| [CON-10](scenarios/consensus/CON-10.md) | Validator restart | 2 | Not started |
+| [CON-10](scenarios/consensus/CON-10.md) | Validator restart | 2 | Written; flaky on vic-geth `3d79a29`: 3 of 5 passed; one run never started (block 1 lost), one stalled at a self-attested block |
 | [CON-11](scenarios/consensus/CON-11.md) | Fork transitions | 5 | Not started; needs `profiles/forks.json`, which doesn't exist yet |
 | [CON-12](scenarios/consensus/CON-12.md) | Checkpoint after a validator-set change | 2 | Written; fails on vic-geth `db7b322` (checkpoint lists the old validators); passes 5 in a row on the fix in vic-geth PR #148 (`e3d9b37`), merged as `ef9d5e7` |
 | [EXE-1](scenarios/execution/EXE-1.md) | Special transactions | 3 | Not started |

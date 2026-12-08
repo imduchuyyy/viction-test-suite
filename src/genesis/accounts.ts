@@ -16,12 +16,16 @@ export interface Accounts {
   validators: KeyedAccount[];
   /** Funded accounts free for scenarios to use. */
   testAccounts: KeyedAccount[];
+  /** Etherbases of standby validator nodes: funded and mining, but not genesis candidates. */
+  standby: KeyedAccount[];
 }
 
 const OWNER_INDEX = 0;
 const VALIDATOR_INDEX_BASE = 1;
 const TEST_ACCOUNT_INDEX_BASE = 100;
 const TEST_ACCOUNT_COUNT = 5;
+/** Apart from the validators, so standby addresses don't depend on the validator count. */
+const STANDBY_INDEX_BASE = 50;
 
 function deriveAccount(addressIndex: number): KeyedAccount {
   const account = mnemonicToAccount(MNEMONIC, { addressIndex });
@@ -30,11 +34,12 @@ function deriveAccount(addressIndex: number): KeyedAccount {
   return { address: account.address, privateKey: bytesToHex(key) };
 }
 
-export function deriveAccounts(validatorCount: number): Accounts {
+export function deriveAccounts(validatorCount: number, standbyCount = 0): Accounts {
   return {
     owner: deriveAccount(OWNER_INDEX),
     validators: Array.from({ length: validatorCount }, (_, i) => deriveAccount(VALIDATOR_INDEX_BASE + i)),
     testAccounts: Array.from({ length: TEST_ACCOUNT_COUNT }, (_, i) => deriveAccount(TEST_ACCOUNT_INDEX_BASE + i)),
+    standby: Array.from({ length: standbyCount }, (_, i) => deriveAccount(STANDBY_INDEX_BASE + i)),
   };
 }
 

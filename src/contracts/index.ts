@@ -36,9 +36,19 @@ export const vrc25FixtureAbi = parseAbi([
   "function transfer(address to, uint256 value) returns (bool)",
 ]);
 
-/** Validator contract functions used by tests and oracles: views, and the calls scenarios send. */
+/**
+ * Validator contract functions used by tests and oracles: views, and the calls scenarios send.
+ * getWithdrawBlockNumbers and getWithdrawCap read the caller's withdrawals (msg.sender).
+ */
 export const validatorAbi = parseAbi([
+  "function propose(address _candidate) payable",
+  "function vote(address _candidate) payable",
+  "function unvote(address _candidate, uint256 _cap)",
   "function resign(address _candidate)",
+  "function withdraw(uint256 _blockNumber, uint256 _index)",
+  "function isCandidate(address _candidate) view returns (bool)",
+  "function getWithdrawBlockNumbers() view returns (uint256[])",
+  "function getWithdrawCap(uint256 _blockNumber) view returns (uint256)",
   "function getCandidates() view returns (address[])",
   "function getCandidateCap(address _candidate) view returns (uint256)",
   "function getCandidateOwner(address _candidate) view returns (address)",
