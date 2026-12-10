@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-09. `.run/bin/` holds vic-geth `70dd31c` (tip of `v1.10.7-fix-posv-checkpoint-deadlock`, PRs #146-#151 merged) plus the PR #152 self-attest patch (`.run/self-attest-v2.patch`), built from the temporary worktree `/private/tmp/claude-502/s/169849760504/scratchpad/vg-70dd31c-pr152` (`dirty: true` in `BUILD_INFO` because of the patch). EXE-2 and EXE-3 were added on 2026-12-09 (uncommitted). CON-13 (randomize secret shorter than an AES block) was added on 2026-12-09 (uncommitted). Since 2026-12-09 09:00 UTC `.run/bin/` instead holds vic-geth PR #142 (`1a85fa5`, the blocker 7 fix) plus the same PR #152 patch, built from the worktree `/private/tmp/claude-502/s/264211952774/scratchpad/vg-pr142`; the previous binaries are kept in `.run/bin-70dd31c-pr152/`. The text below this line up to Summary describes the 2026-12-08 state.
+Last updated: 2026-12-10. Since 2026-12-10 04:00 UTC `.run/bin/` holds vic-geth PR #152's head `93ed2a0` merged onto `posv-v1.10.7` `726359e` (PRs #142, #143, #151 included; merge commit `3a89cac`, `dirty: false`), built from a temporary worktree that has been removed; see [PR #152 Results](#pr-152-results). Before that, on 2026-12-09: `.run/bin/` held vic-geth `70dd31c` (tip of `v1.10.7-fix-posv-checkpoint-deadlock`, PRs #146-#151 merged) plus the PR #152 self-attest patch (`.run/self-attest-v2.patch`), built from the temporary worktree `/private/tmp/claude-502/s/169849760504/scratchpad/vg-70dd31c-pr152` (`dirty: true` in `BUILD_INFO` because of the patch). EXE-2 and EXE-3 were added on 2026-12-09 (uncommitted). CON-13 (randomize secret shorter than an AES block) was added on 2026-12-09 (uncommitted). Since 2026-12-09 09:00 UTC `.run/bin/` instead holds vic-geth PR #142 (`1a85fa5`, the blocker 7 fix) plus the same PR #152 patch, built from the worktree `/private/tmp/claude-502/s/264211952774/scratchpad/vg-pr142`; the previous binaries are kept in `.run/bin-70dd31c-pr152/`. The text below this line up to Summary describes the 2026-12-08 state.
 (CON-2, CON-3, CON-4, CON-5, CON-8, CON-10, their oracles, and harness changes). The binaries in `.run/bin/`
 are a clean build of `3d79a29`, the tip of `buildonviction/vic-geth` `posv-v1.10.7` (PRs #146, #148, #149,
 #150 merged), built from a temporary worktree (`vicGethPath` in `BUILD_INFO` will not exist once it is
@@ -14,6 +14,9 @@ have not passed yet. Every failure on `3d79a29` traced so far is a vic-geth bug,
 problem: the main one is a chain stall when a block's creator is its own attestor
 (see [Current Blockers](#current-blockers)). Fixing vic-geth is the team's job; the suite records the
 evidence. Milestone 1 is still not done (5 smoke passes in a row not met). Milestones 4-5 have not started.
+On 2026-12-10, with PR #152 (the blocker 1 fix) merged onto the current `posv-v1.10.7` (`726359e`), every
+written scenario passed one run except CON-5 "keeps signing", which fails on blocker 5 (see
+[PR #152 Results](#pr-152-results)).
 
 ## Milestones ([SPEC §10](../spec/README.md#10-milestones))
 
@@ -55,7 +58,7 @@ Smoke runs from 2026-12-01; outputs are in `.run/*.out`:
 
 ## Current Blockers
 
-All are vic-geth bugs on `3d79a29`, for the team to fix. Open PRs: #152 for blocker 1 (2026-12-08), #151 for blocker 4.
+All are vic-geth bugs on `3d79a29`, for the team to fix. Open PR: #152 for blocker 1 (draft). Merged into `posv-v1.10.7` (`726359e`): #151 for blocker 4, #142 for blocker 7.
 
 ### 1. Self-attested blocks stall the chain (main blocker)
 
@@ -82,10 +85,12 @@ the fetcher does when it is not the block's attestor):
 
 Any scenario that runs past block 30 with two active creators (CON-3, CON-4, CON-5) can only pass when every
 self-paired block happens to be relayed back. Not checked: why the indices take this shape (randomize
-secrets, possibly related to open PR #142), and how legacy Viction attests a self-paired block.
+secrets, possibly related to PR #142, now merged). Legacy Viction (`victionchain` v2.5.0) attests a self-paired
+block in the creator: its `Seal` sets `header.Validator = sighash` when `m2 == signer`
+(`consensus/posv/posv.go:1058-1064`), and its miner then writes the block itself (`miner/worker.go:351-380`).
 
-Fix: vic-geth PR #152 (draft, branch `imduchuyyy:v1.10.7-fix-posv-self-attest`, commit `ddbdd623b`; CI
-passed). `Seal` adds the attestor signature when the creator is its own assigned attestor, and the handler
+Fix: vic-geth PR #152 (draft, branch `imduchuyyy:v1.10.7-fix-posv-self-attest`, head `93ed2a0` since
+2026-12-10; first commit `ddbdd623b`, CI passed on it). `Seal` adds the attestor signature when the creator is its own assigned attestor, and the handler
 imports such a mined block through the node's own fetcher (origin `self`), so `UpdateValidators` and the
 block-sign and randomize transactions run as for a propagated block. Correction to the description above:
 the fetcher's M2 path does let a creator attest its own block, but only when gossip brings the block back.
@@ -94,6 +99,11 @@ no sleep): CON-3, CON-4, CON-2 and smoke passed; CON-5 "stops signing" passed an
 blocker 5. Every run imported 6-53 self-attested blocks (`Importing propagated block peer=self`), with no
 `invalid attestor` or bad blocks. An earlier version that wrote the block in the miner (`.run/self-attest-v1.patch`)
 passed CON-3 and CON-4 (`*-selfattest-1.out`) but skipped `UpdateValidators` at gap blocks; dropped.
+The second commit, `93ed2a0`, logs a warning when the node's own self-attested block fails verification (the
+fetcher's drop-peer call for origin `self` did nothing before) and sets the block's `ReceivedAt` for the fetcher's
+propagation metrics; no consensus change. On 2026-12-10 the PR passed every scenario but CON-5 "keeps signing"
+(blocker 5) on the current `posv-v1.10.7`; see [PR #152 Results](#pr-152-results). Blocker 1 is fixed once PR #152
+is merged.
 
 ### 2. The chain never starts when validator-0 seals block 1 before it has peers
 
@@ -329,7 +339,10 @@ sends a reverting `transfer` from a holder with a normal gas price.
     `.run/exe8-badblock-state.ts`, `.run/exe8-creator-state.ts`.
 - Not verified:
   - The passing path (criteria 1-3) and the can-fail check of the fee oracle on a network: both need
-    a vic-geth build that fixes the miner. `expectedTokenFee` is covered by unit tests only.
+    a vic-geth build that fixes the miner. `expectedTokenFee` is covered by unit tests only. Update
+    2026-12-10: the passing path ran once on `726359e` (PR #151 merged) + PR #152 and passed
+    (`.run/exe8-pr152-726359e-1.out`, see [PR #152 Results](#pr-152-results)); 5 in a row and the can-fail
+    check are still open.
   - The importers' post-state was not read (they rejected the block); the token fee as the only
     difference is inferred from the code path, the identical miner roots, and the pending state.
   - The creators never stored their sealed blocks (read by hash: `header for hash not found`), so
@@ -389,6 +402,7 @@ in `validatorAbi`. New oracles: `src/oracle/penalties.ts`, `src/oracle/finality.
 | CON-5 | `con5-1` | Both cases failed: blocker 1 at 122 and at 82. Checkpoints 60, 90, 120 showed the expected penalties and lists before the stall |
 | CON-13 | `con13-unfixed` | On `70dd31c` + PR #152 patch: failed as expected (blocker 7): both preconditions passed (`getSecret` read the seeded secret at blocks 0 and 29), then the chain stopped at 29. This is the can-fail check. On PR #142 (`1a85fa5`) + PR #152 patch: `con13-pr142-v2-2` … `-6` passed 5 in a row (`run-2026-12-09T09-08-05-087Z` … `run-2026-12-09T09-13-03-072Z`); every validator logged `Skipping randomize secret that cannot be decrypted`. `con13-pr142-v2-1` never started (blocker 2: validator-0 committed block 1 at 16:02:33 with no peers until 16:03:08). `con13-pr142-1` … `-5` passed the scenario but failed the invariants test, which did not wait for the monitor to reach the checkpoint; fixed, and a check that NewAttestors is a permutation of 0..n−1 was added, with its can-fail check (`con13-pr142-canfail`) |
 | PR #152 build | `con3-selfattest2-1`, `con4-selfattest2-1`, `con5-selfattest2-1`, `con2-selfattest2-1`, `smoke-selfattest2-1` | CON-3, CON-4, CON-2, smoke passed; CON-5 "stops signing" passed, "keeps signing" failed on blocker 5. Not counted toward 5 in a row on `3d79a29` |
+| PR #152 on `726359e` | `<id>-pr152-726359e-1`, `<id>-pr152c2-726359e-1` | Every scenario once; all passed except CON-5 "keeps signing" (blocker 5). See [PR #152 Results](#pr-152-results) |
 
 Invalid runs: `con3-2`, `con4-2`, `con8-canfail`, `con5-2` (from 17:48) ran while the laptop slept with its
 lid closed (`pmset -g log`: sleep at 17:57:07 and 18:02:21-18:06:18, then repeatedly until 19:04); every node
@@ -408,14 +422,47 @@ restarted pair static on both sides; `setMining(true)` can report a false error 
 Not done yet: a valid can-fail check for each new oracle; one run each of smoke, CON-1, and CON-12 after
 the harness changes; 5 in a row for CON-2, CON-3, CON-10.
 
+## PR #152 Results
+
+Run on 2026-12-10, one run of every scenario, on mains power with no system sleep (`pmset -g log`), with the
+suite's uncommitted working tree as of that day. Outputs `.run/<id>-pr152-726359e-1.out` (first commit `ddbdd623b`
+merged onto `726359e`, merge commit `ddfc306`) and `.run/<id>-pr152c2-726359e-1.out` (head `93ed2a0` merged onto
+`726359e`, merge commit `3a89cac`). "Self" counts the `Importing propagated block peer=self` lines in all node
+logs. No node log has `invalid attestor`, `Failed to attest`, `BAD BLOCK`, or the new
+`Own self-attested block failed verification` warning.
+
+| Scenario | Build | Run dir | Result | Self |
+|----------|-------|---------|--------|------|
+| CON-3 | `ddfc306` | `run-2026-12-10T03-10-47-568Z` | Passed (2 pass); the chain went past 32, where `con3-4` stalled; withdraws in blocks 35 and 37 | 6 |
+| CON-4 | `ddfc306` | `run-2026-12-10T03-12-18-771Z` | Passed (2 pass) | 39 |
+| CON-5 keeps signing | `ddfc306` | `run-2026-12-10T03-19-17-311Z` | Failed on blocker 5: checkpoint 150 penalized validator-1 again (`comebackSigners` lacks it); no stall | 106 (both cases) |
+| CON-5 stops signing | `ddfc306` | `run-2026-12-10T03-27-16-135Z` | Passed | (above) |
+| CON-10 | `ddfc306` | `run-2026-12-10T03-35-34-858Z` | Passed (2 pass) | 12 |
+| CON-2 | `ddfc306` | `run-2026-12-10T03-38-01-963Z` | Passed (2 pass) | 15 |
+| Smoke | `ddfc306` | `run-2026-12-10T03-40-49-804Z` | Passed (7 pass) | 12 |
+| CON-1 | `ddfc306` | `run-2026-12-10T03-43-16-900Z` | Passed (2 pass) | 0 |
+| CON-8 | `ddfc306` | `run-2026-12-10T03-46-02-851Z` | Passed (2 pass) | 12 |
+| CON-12 | `ddfc306` | `run-2026-12-10T03-48-52-815Z` | Passed (2 pass) | 0 |
+| CON-13 | `ddfc306` | `run-2026-12-10T03-49-56-754Z` | Passed (2 pass) | 0 |
+| EXE-2 | `ddfc306` | `run-2026-12-10T03-51-05-835Z` | Passed (5 pass) | 3 |
+| EXE-3 | `ddfc306` | `run-2026-12-10T03-52-34-684Z` | Passed (8 pass) | 3 |
+| EXE-7 | `ddfc306` | `run-2026-12-10T03-54-04-130Z` | Passed (2 pass) | 0 |
+| EXE-8 | `ddfc306` | `run-2026-12-10T03-55-13-940Z` | Passed (2 pass); first passing run of EXE-8 (PR #151 is in `726359e`) | 0 |
+| Smoke | `3a89cac` | `run-2026-12-10T04-00-07-765Z` | Passed (7 pass) | 12 |
+| CON-4 | `3a89cac` | `run-2026-12-10T04-02-34-781Z` | Passed (2 pass) | 39 |
+
+One run each, so none counts toward 5 in a row. The scenarios with no self-attested import presumably end before
+the first self-paired block after the first epoch; their heights were not checked.
+
 ## Next Steps
 
 0. EXE-2 and EXE-3: rerun 5 in a row once blockers 2 and 6 are addressed (both start from the startup dial race; the fix is not decided). Decide whether to add a Prometheus profile for EIP-2028's 16-gas side.
-1. With the machine kept awake (lid open, on power): rerun CON-3, the CON-8 can-fail check (finality
-   rounded up), and smoke, CON-1, and CON-12 once each.
+1. With the machine kept awake (lid open, on power): the CON-8 can-fail check (finality rounded up). CON-3,
+   smoke, CON-1, and CON-12 each passed one run on 2026-12-10 on the PR #152 build (see
+   [PR #152 Results](#pr-152-results)).
 2. Can-fail checks for the penalty oracle (CON-4/CON-5) and the turn and pair checks (CON-2, CON-10).
-3. 5 in a row for CON-2, CON-3, CON-10; for CON-4 and CON-5 once blocker 1 is fixed.
-4. The team: fix blockers 1-3; PR #151 for blocker 4; merge PR #142 for blocker 7 (CON-13 passes 5 in a row on it). Then rerun EXE-8 (5 in a row) and its can-fail check.
+3. 5 in a row for CON-2, CON-3, CON-10; for CON-4 and CON-5 on PR #152 (or once it is merged).
+4. The team: merge PR #152 for blocker 1; fix blockers 2, 3, 5 and 6. PRs #151 (blocker 4) and #142 (blocker 7) are merged. Then rerun EXE-8 (5 in a row) and its can-fail check.
 5. Run `bun test tests/smoke` 5 times in a row to close Milestone 1 (blockers 1 and 2 affect it too).
 
 ## Open Questions
