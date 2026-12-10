@@ -97,7 +97,9 @@ function gethArgs(node: NetworkNode, chainId: number, passwordFile: string, node
     const addr = node.account.address;
     args.push("--mine", "--miner.etherbase", addr, "--unlock", addr, "--password", passwordFile, "--allow-insecure-unlock");
   }
-  if (node.role === "archive") args.push("--gcmode", "archive");
+  // The archive node also accepts pre-EIP-155 transactions over RPC (EXE-3); the full node keeps
+  // geth's default and rejects them.
+  if (node.role === "archive") args.push("--gcmode", "archive", "--rpc.allow-unprotected-txs");
   if (node.role === "full") args.push("--graphql");
   return args;
 }

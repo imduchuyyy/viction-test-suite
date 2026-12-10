@@ -3,6 +3,7 @@ import { type Address, type Hex, concatHex, encodeDeployData, getAddress, number
 import { VIC_GETH_PATH } from "../config.ts";
 import { EXTRA_SEAL, EXTRA_VANITY } from "../chain/header.ts";
 import { loadBlockSignerArtifact, loadRandomizeArtifact, loadValidatorArtifact, loadZeroGasArtifact } from "../contracts/index.ts";
+import { randomizeSecretStorage } from "../contracts/randomize.ts";
 import { vrc25FixtureCode, vrc25FixtureStorage } from "../contracts/vrc25.ts";
 import type { Profile, Vrc25Profile } from "../profile.ts";
 import type { Accounts } from "./accounts.ts";
@@ -91,6 +92,11 @@ export async function generateGenesis(profile: Profile, accounts: Accounts, work
     workDir,
     "randomize",
   );
+  for (const fixture of profile.randomizeSecrets ?? []) {
+    const validator = validators[fixture.validator];
+    if (!validator) throw new Error(`randomizeSecrets: no genesis validator ${fixture.validator}`);
+    Object.assign(randomizeState.storage, randomizeSecretStorage(validator, fixture.secrets));
+  }
 
   const funded = numberToHex(parseEther(profile.fundedBalance));
   const alloc: Record<Address, GenesisAccount> = {

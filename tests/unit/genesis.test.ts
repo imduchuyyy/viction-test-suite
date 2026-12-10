@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getAddress, hexToBytes } from "viem";
+import { getAddress, hexToBigInt, hexToBytes, keccak256, numberToHex } from "viem";
 import { readBuildInfo } from "../../src/build/index.ts";
 import { validatorsFromExtra } from "../../src/chain/header.ts";
+import { RANDOMIZE_SLOTS } from "../../src/contracts/randomize.ts";
+import { mappingSlot, slotKey } from "../../src/contracts/vrc25.ts";
 import { deriveAccounts } from "../../src/genesis/accounts.ts";
 import { generateGenesis } from "../../src/genesis/index.ts";
 import { initDatadir } from "../../src/geth.ts";
@@ -39,6 +41,20 @@ describe("genesis generator", async () => {
         }
       }
       expect(Object.keys(genesis.alloc[getAddress(v.validatorContract)]?.storage ?? {}).length).toBeGreaterThan(0);
+    }));
+
+  test("randomizeSecrets seeds the validator's secret array in the randomize contract's storage", () =>
+    withTempDir(async (dir) => {
+      const seeded = await loadProfile("randomize-short-secret");
+      const fixture = seeded.randomizeSecrets![0]!;
+      const seededAccounts = deriveAccounts(seeded.validators);
+      const genesis = await generateGenesis(seeded, seededAccounts, dir);
+      const storage = genesis.alloc[getAddress(genesis.config.viction.randomizerContract)]?.storage ?? {};
+      const validator = seededAccounts.validators[fixture.validator]!.address;
+      const lengthSlot = mappingSlot(validator, RANDOMIZE_SLOTS.randomSecret);
+      expect(storage[lengthSlot]).toBe(numberToHex(fixture.secrets.length, { size: 32 }));
+      expect(storage[slotKey(hexToBigInt(keccak256(lengthSlot)))]).toBe(fixture.secrets[0]!);
+      expect(Object.keys(storage).length).toBe(1 + fixture.secrets.length);
     }));
 
   test("geth accepts the genesis and its hash is stable across runs", async () => {

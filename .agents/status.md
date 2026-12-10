@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-08 (midday). `.run/bin/` currently holds the PR #152 build (`3d79a29` dirty, diff in `.run/self-attest-v2.patch`), not plain `3d79a29`. Suite commit `46efbf6` (`main`) plus uncommitted Milestone 2 work
+Last updated: 2026-12-09. `.run/bin/` holds vic-geth `70dd31c` (tip of `v1.10.7-fix-posv-checkpoint-deadlock`, PRs #146-#151 merged) plus the PR #152 self-attest patch (`.run/self-attest-v2.patch`), built from the temporary worktree `/private/tmp/claude-502/s/169849760504/scratchpad/vg-70dd31c-pr152` (`dirty: true` in `BUILD_INFO` because of the patch). EXE-2 and EXE-3 were added on 2026-12-09 (uncommitted). CON-13 (randomize secret shorter than an AES block) was added on 2026-12-09 (uncommitted). Since 2026-12-09 09:00 UTC `.run/bin/` instead holds vic-geth PR #142 (`1a85fa5`, the blocker 7 fix) plus the same PR #152 patch, built from the worktree `/private/tmp/claude-502/s/264211952774/scratchpad/vg-pr142`; the previous binaries are kept in `.run/bin-70dd31c-pr152/`. The text below this line up to Summary describes the 2026-12-08 state.
 (CON-2, CON-3, CON-4, CON-5, CON-8, CON-10, their oracles, and harness changes). The binaries in `.run/bin/`
 are a clean build of `3d79a29`, the tip of `buildonviction/vic-geth` `posv-v1.10.7` (PRs #146, #148, #149,
 #150 merged), built from a temporary worktree (`vicGethPath` in `BUILD_INFO` will not exist once it is
@@ -21,7 +21,7 @@ evidence. Milestone 1 is still not done (5 smoke passes in a row not met). Miles
 |-----------|-------|
 | 1. Smoke | Built; not done: flaky (chain stall) |
 | 2. Consensus core | All scenarios written; not done: see [Milestone 2 Results](#milestone-2-results). CON-12 passes on PR #148 (merged); CON-1 passes on PR #149 (merged; not rerun on `3d79a29`) |
-| 3. Execution and RPC | Started: EXE-7 written; fails on `ef9d5e7`, passes on vic-geth PR #150 + PR #149 (see [EXE-7](#exe-7-special-transactions-are-mined-by-any-validator)). EXE-8 written; fails on `3d79a29`; vic-geth PR #151 (open) addresses it (see [EXE-8](#exe-8-failed-sponsored-vrc25-transaction)) |
+| 3. Execution and RPC | Started: EXE-7 written; fails on `ef9d5e7`, passes on vic-geth PR #150 + PR #149 (see [EXE-7](#exe-7-special-transactions-are-mined-by-any-validator)). EXE-8 written; fails on `3d79a29`; vic-geth PR #151 (open) addresses it (see [EXE-8](#exe-8-failed-sponsored-vrc25-transaction)). EXE-2 and EXE-3 written; not 5 in a row on the final code because of vic-geth issues (see [EXE-2 and EXE-3](#exe-2-and-exe-3-txpool-and-ethereum-compatibility)) |
 | 4. Data | Not started |
 | 5. Extended | Not started; `profiles/forks.json` (needed by CON-11) does not exist yet |
 
@@ -139,6 +139,51 @@ pool uses `IsPosvSigner` (the current checkpoint's list, penalized validators ex
 transactions and the comeback works. `IsPosvSigner` came with `329554b30` ("txpool: handle posv special
 transactions", 2026-11-13), with no stated reason for the checkpoint list. Consequence on vic-geth: after one
 penalty, a candidate is penalized again at every comeback checkpoint and never returns, even while online.
+
+### 6. Sparse peering at startup forks the chain; the reconnect causes a reorg burst
+
+Found in `exe2-final-5` (`run-2026-12-09T08-11-59-063Z`, `70dd31c` + PR #152 patch); diagnosed on 2026-12-09.
+Node IDs by static-dial port: `ac7f` validator-0, `13ed` validator-1, `7884` validator-2, `90b1` full, `859b` archive.
+
+What happened (all before the test began; `startNetwork` returned when every node had 4 peers, at 15:12:37.1,
+and the test sent its first transaction at 15:12:37.274):
+
+1. From 15:12:02 to 15:12:37 the network was only partly connected: validator-0's only peer was validator-2, and
+   validator-2 had no link to the full or archive node. The missing links were exactly the static dials of nodes
+   that started before validator-0 (P2P up at 15:12:02.110) and validator-2 (02.119): validator-1 (02.088), full and
+   archive (02.103). All of them formed at 15:12:37, after the redial backoff. Same startup race as blocker 2. The
+   failed dials are not logged at this verbosity; this is inferred from the timing and the missing links.
+2. The validators mine from the start, so blocks 1-5 were made on that sparse network. Two vic-geth properties
+   then decide where a block goes:
+   - A PoSV miner never writes its own sealed block (`miner/worker.go:617-619` posts `NewMinedBlockEvent` and
+     `continue`s); it relies on a peer sending the block back, and geth never sends a block back to the peer it came
+     from (`peer.markBlock`, `eth/protocols/eth/handlers.go:283`).
+   - So `BroadcastBlock(block, false)` announces nothing: it only announces blocks the node has
+     (`h.chain.HasBlock`, `eth/handler.go:464`). A mined block reaches floor(√peers) peers (`eth/handler.go:455`);
+     with 1-2 peers that is one node.
+   First-epoch blocks need no attestor signature, so attestation plays no part here.
+3. Block 3: validator-2 (in turn, peers validator-0 and validator-1) sealed `41f371` around 15:12:06; it went to
+   validator-0 only, which could not import it because it lacked block 2. Block 2's parent was validator-0's own
+   block 1, which it never stored; it got blocks 1-2 only by a downloader sync at 15:12:12. No other node ever got
+   `41f371`. At 15:12:15 validator-0 sealed an out-of-turn block 3 `394c1e`; validator-2 imported it and relayed
+   it to everyone else, but validator-0 itself never stored it. At 15:12:17 validator-0 imported the only block 3 it
+   could, `41f371`, and from then on every block built on `394c1e` was an unknown parent to it (`cd4775` at 17.205).
+4. Stall: validator-1 sealed block 4 `cd4775`, then had to sync to get its own block back (19.002). Validator-2
+   sealed block 5 `63e9c4` (√2 = 1 recipient: validator-1, where it sat in the fetcher queue until 15:12:37); the
+   full and archive nodes never got it. Validator-1 could not seal block 5 (`Signed recently ... recentBlock=4
+   recentsLimit=2`), and validator-0 was on its `41f371` fork. No node could extend the chain until the links formed.
+5. Burst: at 15:12:37 the links formed. Validator-0 synced onto `394c1e`/`cd4775`, and several validators, whose
+   out-of-turn waits had long expired, sealed at once: two block-5s (`63e9c4`, `c67981`), two block-6s (`38a8fb`,
+   `702f26`), two block-7s (`30f376`, `32a03c`), and more up to block 9. Nodes reorged to the heaviest branch as
+   blocks arrived, up to 5 deep (27 reorgs across nodes), until 15:12:45. The monitor caught validator-0 on another
+   branch at blocks 6 and 7.
+
+Why it is rare: the first dials must lose the race to the listeners, and the resulting topology must leave a
+validator with very few peers. Of the other 25 runs of 2026-12-09, two had 1-block reorgs and none went deeper.
+
+Not verified: how legacy Viction's miner hands off its own block (whether it stores it before broadcasting), and
+whether plain `70dd31c` behaves the same (the PR #152 patch only changes self-attested blocks, which need attestation
+and so cannot occur in the first epoch; no `peer=self` import appears in this run).
 
 ### History: the 2026-12-03 stall diagnosis
 
@@ -290,6 +335,44 @@ sends a reverting `transfer` from a holder with a normal gas price.
   - The creators never stored their sealed blocks (read by hash: `header for hash not found`), so
     the miner's state was read from the pending block.
 
+## EXE-2 and EXE-3: Txpool and Ethereum Compatibility
+
+Added on 2026-12-09. Specs filled in with the user's agreement; both run on the `default` profile. New:
+`src/oracle/gas.ts` (intrinsic gas, code deposit, `eip2028Active`), `src/oracle/bloom.ts` (log bloom),
+`src/client/txs.ts` (sign, send raw, nonce at a block, `txpool_content`), unit tests `tests/unit/gas.test.ts` and
+`tests/unit/bloom.test.ts` (the bloom matches go-ethereum's `TestBloomExtensively` vector). Harness change: the archive
+node runs with `--rpc.allow-unprotected-txs` (EXE-3 sends a pre-EIP-155 transaction through it); smoke passed once
+after it (`.run/smoke-exe23-1.out`, 7 pass 0 fail).
+
+Findings while writing them (not bugs; the first expectations were wrong):
+
+- EIP-2028 is off on Viction chains until Prometheus: `ChainConfig.IsEIP2028` (vic-geth `params/config.go`, commit
+  `612ecb26a`) returns `IsPrometheus` when the chain config has a `viction` section, so with `prometheusBlock` unset a
+  non-zero calldata byte costs 68, not 16, although Istanbul is at 0. This partly answers the SPEC §11 question on
+  `prometheusBlock`. A profile with Prometheus active would cover the 16-gas side; not written.
+- An EIP-2930 transaction before Berlin is refused with `invalid sender`, not `transaction type not supported`:
+  upstream geth 1.10's `TxPool.addTxs` recovers the sender with the pre-Berlin EIP-155 signer before `validateTx`.
+- Only mining nodes raise their pool minimum to `miner.gasprice` (1 gwei); the full and archive nodes keep 1 wei, and
+  RPC submissions are local, which skip the price check anyway. EXE-2 checks the underpriced case on the relay path.
+
+Results (outputs `.run/<name>.out`, vic-geth `70dd31c` + PR #152 patch):
+
+| Runs | Result |
+|------|--------|
+| `exe3-pr152-1` | 5 pass, 3 fail: the three wrong expectations above; fixed |
+| `exe3-pr152-2` … `exe3-pr152-7` | 6 in a row passed (8 pass each) |
+| `exe2-pr152-1` … `exe2-pr152-6` | 6 in a row passed (5 pass each) |
+| `exe3-canfail` | Non-zero calldata byte 68 → 67 and each bloom bit shifted by one: the calldata, creation, and bloom tests failed (node 59020 gas vs oracle 58994; blooms differ); reverted byte for byte |
+| `exe2-canfail` | Price bump 10 → 9 %: the replacement at the computed threshold was refused by the node and the gap test failed; reverted |
+| Final round after review fixes: `exe3-final-1` … `-5` | 3 of 5. `-2` (`run-2026-12-09T07-47-49-258Z`) and `-3` (`run-2026-12-09T07-55-42-476Z`): blocker 2, validator-0 committed block 1 0.4-0.5 s after P2P start, first peer 35 s later, no block ever; every test then timed out |
+| Final round: `exe2-final-1` … `-5` | 4 of 5. `-5` (`run-2026-12-09T08-11-59-063Z`): every scenario check passed, the invariants test failed on agreement at blocks 6 and 7 (see blocker 6) |
+
+Review fixes (fresh-subagent review): the over-gas-limit transaction uses the genesis gas limit + 1 (the head's limit
+raced the pool's asynchronous reset while the limit falls every block); the nonce-too-low check waits until the pool
+drops the mined transaction; the underpriced check first sees the transaction arrive in the archive node's pool, so a
+transaction that was never relayed cannot pass; nonces are read at fixed blocks; EXE-3 fails instead of skipping when
+the block has no fee recipient and uses `rewardWindow` for its no-reward guard; EXE-2 checks the count of refused hashes.
+
 ## Milestone 2 Results
 
 All on vic-geth `3d79a29`; outputs in `.run/<name>.out`. Harness changes: `restartNode`, `setMining`
@@ -304,6 +387,7 @@ in `validatorAbi`. New oracles: `src/oracle/penalties.ts`, `src/oracle/finality.
 | CON-3 | `con3-1`, `con3-4` | `con3-4` (on power, no sleep in the power log) failed on blocker 1: after the resign, checkpoint 30 lists two validators and the chain stopped at 32, before the withdraw and checkpoint checks. The vote, unvote, and resign steps passed. `con3-1` failed on an oracle mistake: the owner owns every validator, so the withdraw fee went back to it (`rewardValidatorOwner`). Fixed with `feesCreditedTo` (`src/oracle/fees.ts`), which finds the fee recipient from the creator recovered from the seal: PoSV's Prepare zeroes `header.Coinbase` (`consensus/posv/posv.go:338`) and the EVM's coinbase is `Engine().Author(header)` (`core/evm.go:46-47`). Not rerun on a network. The voter's withdraw and both delay checks passed |
 | CON-4 | `con4-1` | Failed: blocker 1 at 55 |
 | CON-5 | `con5-1` | Both cases failed: blocker 1 at 122 and at 82. Checkpoints 60, 90, 120 showed the expected penalties and lists before the stall |
+| CON-13 | `con13-unfixed` | On `70dd31c` + PR #152 patch: failed as expected (blocker 7): both preconditions passed (`getSecret` read the seeded secret at blocks 0 and 29), then the chain stopped at 29. This is the can-fail check. On PR #142 (`1a85fa5`) + PR #152 patch: `con13-pr142-v2-2` … `-6` passed 5 in a row (`run-2026-12-09T09-08-05-087Z` … `run-2026-12-09T09-13-03-072Z`); every validator logged `Skipping randomize secret that cannot be decrypted`. `con13-pr142-v2-1` never started (blocker 2: validator-0 committed block 1 at 16:02:33 with no peers until 16:03:08). `con13-pr142-1` … `-5` passed the scenario but failed the invariants test, which did not wait for the monitor to reach the checkpoint; fixed, and a check that NewAttestors is a permutation of 0..n−1 was added, with its can-fail check (`con13-pr142-canfail`) |
 | PR #152 build | `con3-selfattest2-1`, `con4-selfattest2-1`, `con5-selfattest2-1`, `con2-selfattest2-1`, `smoke-selfattest2-1` | CON-3, CON-4, CON-2, smoke passed; CON-5 "stops signing" passed, "keeps signing" failed on blocker 5. Not counted toward 5 in a row on `3d79a29` |
 
 Invalid runs: `con3-2`, `con4-2`, `con8-canfail`, `con5-2` (from 17:48) ran while the laptop slept with its
@@ -326,11 +410,12 @@ the harness changes; 5 in a row for CON-2, CON-3, CON-10.
 
 ## Next Steps
 
+0. EXE-2 and EXE-3: rerun 5 in a row once blockers 2 and 6 are addressed (both start from the startup dial race; the fix is not decided). Decide whether to add a Prometheus profile for EIP-2028's 16-gas side.
 1. With the machine kept awake (lid open, on power): rerun CON-3, the CON-8 can-fail check (finality
    rounded up), and smoke, CON-1, and CON-12 once each.
 2. Can-fail checks for the penalty oracle (CON-4/CON-5) and the turn and pair checks (CON-2, CON-10).
 3. 5 in a row for CON-2, CON-3, CON-10; for CON-4 and CON-5 once blocker 1 is fixed.
-4. The team: fix blockers 1-3; PR #151 for blocker 4. Then rerun EXE-8 (5 in a row) and its can-fail check.
+4. The team: fix blockers 1-3; PR #151 for blocker 4; merge PR #142 for blocker 7 (CON-13 passes 5 in a row on it). Then rerun EXE-8 (5 in a row) and its can-fail check.
 5. Run `bun test tests/smoke` 5 times in a row to close Milestone 1 (blockers 1 and 2 affect it too).
 
 ## Open Questions

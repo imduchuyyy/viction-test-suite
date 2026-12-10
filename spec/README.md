@@ -52,6 +52,7 @@ viction-test-suite/
 │   ├── default.json
 │   ├── forks.json
 │   ├── join.json               # default plus one standby validator and validatorMaxCount 3 (CON-2)
+│   ├── randomize-short-secret.json # default plus a 1-byte randomize secret for validator-2 in genesis (CON-13)
 │   └── vrc25.json              # default plus the VRC25 registry and a fixture token (EXE-8)
 ├── src/
 │   ├── build/                  # go build of geth + evm into .run/bin
@@ -203,9 +204,10 @@ that the method agrees with itself.
 | [CON-10](scenarios/consensus/CON-10.md) | Validator restart | 2 | Written; flaky on vic-geth `3d79a29`: 3 of 5 passed; one run never started (block 1 lost), one stalled at a self-attested block |
 | [CON-11](scenarios/consensus/CON-11.md) | Fork transitions | 5 | Not started; needs `profiles/forks.json`, which doesn't exist yet |
 | [CON-12](scenarios/consensus/CON-12.md) | Checkpoint after a validator-set change | 2 | Written; fails on vic-geth `db7b322` (checkpoint lists the old validators); passes 5 in a row on the fix in vic-geth PR #148 (`e3d9b37`), merged as `ef9d5e7` |
+| [CON-13](scenarios/consensus/CON-13.md) | A randomize secret shorter than an AES block does not stop the chain | 2 | Written; fails on vic-geth `70dd31c` + PR #152 patch (no validator can prepare checkpoint 30: `ciphertext too short`; the chain stops at 29); passes 5 in a row on the fix in vic-geth PR #142 (`1a85fa5`, with the PR #152 patch), not merged yet; can-fail check done |
 | [EXE-1](scenarios/execution/EXE-1.md) | Special transactions | 3 | Not started |
-| [EXE-2](scenarios/execution/EXE-2.md) | Normal txpool behaviour | 3 | Not started |
-| [EXE-3](scenarios/execution/EXE-3.md) | Ethereum compatibility | 3 | Not started |
+| [EXE-2](scenarios/execution/EXE-2.md) | Normal txpool behaviour | 3 | Written; on vic-geth `70dd31c` + PR #152 patch: 4 of 5 in the final round (one agreement violation: a reorg burst at blocks 5-7 after an 18 s stall, not the test's transactions); the earlier version passed 5 of 5; can-fail check done |
+| [EXE-3](scenarios/execution/EXE-3.md) | Ethereum compatibility | 3 | Written; on vic-geth `70dd31c` + PR #152 patch: 3 of 5 in the final round, both failures the chain never starting (blocker 2); passed all 9 runs on the corrected tests where the chain started; can-fail check done |
 | [EXE-4](scenarios/execution/EXE-4.md) | VRC25 / TRC21 issuer-paid fees | 5 | Not started |
 | [EXE-5](scenarios/execution/EXE-5.md) | Zero-gas contract behaviour | 5 | Not started |
 | [EXE-6](scenarios/execution/EXE-6.md) | Reward split with voters | 3 | Not started |

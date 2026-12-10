@@ -56,6 +56,9 @@ export const validatorAbi = parseAbi([
   "function getVoterCap(address _candidate, address _voter) view returns (uint256)",
 ]);
 
+/** Randomize contract view: a validator's committed secrets. */
+export const randomizeAbi = parseAbi(["function getSecret(address _validator) view returns (bytes32[])"]);
+
 /** Block signer contract: the `sign` call validators send, and its views. */
 export const blockSignerAbi = parseAbi([
   "function sign(uint256 _blockNumber, bytes32 _blockHash)",

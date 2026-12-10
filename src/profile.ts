@@ -32,6 +32,20 @@ export interface Profile {
   fundedBalance: string;
   /** When set, the genesis also holds the VRC25 registry and a fixture VRC25 token. */
   vrc25?: Vrc25Profile;
+  /**
+   * Secrets written into the randomize contract's genesis storage, as if each validator had called
+   * setSecret. Lets a scenario plant a secret before the first checkpoint: the shipped contract only
+   * accepts setSecret when block.number % 900 is 800..849.
+   */
+  randomizeSecrets?: RandomizeSecretsProfile[];
+}
+
+/** One validator's genesis randomize secrets. */
+export interface RandomizeSecretsProfile {
+  /** Index into the genesis validators. */
+  validator: number;
+  /** The bytes32 entries of its secret array. */
+  secrets: `0x${string}`[];
 }
 
 /** VRC25 genesis setup. Token amounts are in whole tokens (18 decimals); VIC amounts in VIC. */
