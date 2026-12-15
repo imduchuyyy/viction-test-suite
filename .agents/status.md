@@ -1,32 +1,30 @@
 # Status
 
-Last updated: 2026-12-10. Since 2026-12-10 04:00 UTC `.run/bin/` holds vic-geth PR #152's head `93ed2a0` merged onto `posv-v1.10.7` `726359e` (PRs #142, #143, #151 included; merge commit `3a89cac`, `dirty: false`), built from a temporary worktree that has been removed; see [PR #152 Results](#pr-152-results). Before that, on 2026-12-09: `.run/bin/` held vic-geth `70dd31c` (tip of `v1.10.7-fix-posv-checkpoint-deadlock`, PRs #146-#151 merged) plus the PR #152 self-attest patch (`.run/self-attest-v2.patch`), built from the temporary worktree `/private/tmp/claude-502/s/169849760504/scratchpad/vg-70dd31c-pr152` (`dirty: true` in `BUILD_INFO` because of the patch). EXE-2 and EXE-3 were added on 2026-12-09 (uncommitted). CON-13 (randomize secret shorter than an AES block) was added on 2026-12-09 (uncommitted). Since 2026-12-09 09:00 UTC `.run/bin/` instead holds vic-geth PR #142 (`1a85fa5`, the blocker 7 fix) plus the same PR #152 patch, built from the worktree `/private/tmp/claude-502/s/264211952774/scratchpad/vg-pr142`; the previous binaries are kept in `.run/bin-70dd31c-pr152/`. The text below this line up to Summary describes the 2026-12-08 state.
-(CON-2, CON-3, CON-4, CON-5, CON-8, CON-10, their oracles, and harness changes). The binaries in `.run/bin/`
-are a clean build of `3d79a29`, the tip of `buildonviction/vic-geth` `posv-v1.10.7` (PRs #146, #148, #149,
-#150 merged), built from a temporary worktree (`vicGethPath` in `BUILD_INFO` will not exist once it is
-removed). The Milestone 1 results below are from `db7b322`.
+Last updated: 2026-12-14 (Milestone 5 implemented). `.run/bin/` holds a clean build of upstream `posv-v1.10.7` at `7ac322f`
+(`BUILD_INFO`: commit `7ac322ff787cf7afb3e84712d53edefbde558fee`, `dirty: false`, built with
+`VIC_GETH_PATH=../vic-geth-upstream`). It includes PRs #142, #143, #146-#152; PR #152 fixed blocker 1. All
+2026-12-14 results below are on this build unless a row says otherwise. Older sections below record
+earlier builds and are kept as history.
 
 ## Summary
 
-Every Milestone 2 scenario is now written. CON-8 passes 5 in a row on `3d79a29`. CON-2 and CON-10 pass in
-some runs; CON-3 fails on an oracle mistake that is fixed but not yet rerun on a network; CON-4 and CON-5
-have not passed yet. Every failure on `3d79a29` traced so far is a vic-geth bug, not a test or harness
-problem: the main one is a chain stall when a block's creator is its own attestor
-(see [Current Blockers](#current-blockers)). Fixing vic-geth is the team's job; the suite records the
-evidence. Milestone 1 is still not done (5 smoke passes in a row not met). Milestones 4-5 have not started.
-On 2026-12-10, with PR #152 (the blocker 1 fix) merged onto the current `posv-v1.10.7` (`726359e`), every
-written scenario passed one run except CON-5 "keeps signing", which fails on blocker 5 (see
-[PR #152 Results](#pr-152-results)).
+Milestones 3 and 4 are written: every scenario in them has a test, one or more runs on `7ac322f`, and a
+can-fail check. Milestone 5 is written: CON-6, CON-7, CON-11, EXE-4, EXE-5 and RPC-5 each pass at least one
+run on `7ac322f` and have a can-fail check (see [Milestone 5 Results](#milestone-5-results-on-7ac322f)). On `7ac322f` every written scenario passes at least once except those blocked by vic-geth
+bugs: CON-5 (blocker 5), DAT-1 and DAT-4 (blocker 3), DAT-3 (bug D), RPC-1 (bugs A, B), RPC-4 (sign
+tracing; passes on PR #193). EXE-1 fails now and then on bug G. The 5-in-a-row round has not been run on
+`7ac322f` for any tier; it is planned once Milestone 5 is written. See
+[2026-12-14 Results](#2026-12-14-results-on-7ac322f) and [Current Blockers](#current-blockers).
 
 ## Milestones ([SPEC §10](../spec/README.md#10-milestones))
 
 | Milestone | State |
 |-----------|-------|
-| 1. Smoke | Built; not done: flaky (chain stall) |
-| 2. Consensus core | All scenarios written; not done: see [Milestone 2 Results](#milestone-2-results). CON-12 passes on PR #148 (merged); CON-1 passes on PR #149 (merged; not rerun on `3d79a29`) |
-| 3. Execution and RPC | Started: EXE-7 written; fails on `ef9d5e7`, passes on vic-geth PR #150 + PR #149 (see [EXE-7](#exe-7-special-transactions-are-mined-by-any-validator)). EXE-8 written; fails on `3d79a29`; vic-geth PR #151 (open) addresses it (see [EXE-8](#exe-8-failed-sponsored-vrc25-transaction)). EXE-2 and EXE-3 written; not 5 in a row on the final code because of vic-geth issues (see [EXE-2 and EXE-3](#exe-2-and-exe-3-txpool-and-ethereum-compatibility)) |
-| 4. Data | Not started |
-| 5. Extended | Not started; `profiles/forks.json` (needed by CON-11) does not exist yet |
+| 1. Smoke | Built; passes on `7ac322f` (3 of 4 runs; the failure was a harness hang, since reverted); 5 in a row not run |
+| 2. Consensus core | Written; on `7ac322f` all pass one run except CON-5 "keeps signing" (blocker 5); CON-10 failed once on blocker 2 and passed after the startup link repair |
+| 3. Execution and RPC | Written (EXE-1..3, EXE-6..8, RPC-1..4); fails: RPC-1 (bugs A, B), RPC-4 (passes on PR #193), EXE-1 intermittently (bug G) |
+| 4. Data | Written (DAT-1..5, CON-9); DAT-2, DAT-5, CON-9 pass; DAT-1, DAT-4 fail on blocker 3; DAT-3 on bug D |
+| 5. Extended | Written (CON-6, CON-7, CON-11, EXE-4, EXE-5, RPC-5); each passes 1+ run on `7ac322f`, can-fail checks done; 5 in a row not run |
 
 ## Milestone 1 Definition of Done ([SPEC §9](../spec/README.md#9-definition-of-done))
 
@@ -35,11 +33,11 @@ written scenario passed one run except CON-5 "keeps signing", which fails on blo
 | `bun run build` produces `geth` and `evm` | Done | `.run/bin/geth`, `.run/bin/evm`, `.run/bin/BUILD_INFO` (clean build of `db7b322`) |
 | Genesis accepted, 3 validators, system contracts, same hash every run | Done | Every saved run reports genesis `0xe4dcbc01...20aaa`; SMK-1 checks the contracts |
 | `bun run up` / `bun run down`, no geth left behind | Implemented; not rechecked on 2026-12-03 | No geth processes were running on 2026-12-03 |
-| SMK-1..6 pass 5 times in a row | Not met | See [Last Results](#last-results) |
+| SMK-1..6 pass 5 times in a row | Not met | Not run on `7ac322f`; see [2026-12-14 Results](#2026-12-14-results-on-7ac322f) |
 | §6 invariants run during smoke | Done | `InvariantMonitor` in `tests/smoke/smoke.test.ts` |
 | README covers prerequisites, commands, debugging | Done | `README.md` |
 
-## Last Results
+## Results from 2026-12-01 (history)
 
 Checks run on 2026-12-03:
 
@@ -56,9 +54,169 @@ Smoke runs from 2026-12-01; outputs are in `.run/*.out`:
 | `canfail.out` | `run-2026-12-01T10-20-15-370Z` | SMK-4 and the supply invariant fail as intended; read as the SPEC §9 deliberately-broken-oracle check (inferred from the output, not recorded) |
 | `final.out` | `run-2026-12-01T10-23-18-537Z` | 5 pass, 2 fail: chain stalled at block 67 (SMK-6, invariants) |
 
+## 2026-12-14 Results on `7ac322f`
+
+One network at a time, with `VIC_GETH_PATH=../vic-geth-upstream`; outputs in `.run/<id>-up7ac322f-<n>.out`.
+
+| Scenario | Result | Evidence |
+|----------|--------|----------|
+| smoke | 3 of 4 pass; the failure was a 300 s `startNetwork` hang with an `admin_addPeer` nudge (reverted) | `smoke-up7ac322f-{1,m4,4,5}.out` |
+| CON-1..4, CON-8, CON-12, CON-13, EXE-2, EXE-3, EXE-7, EXE-8 | 1 pass each | `*-up7ac322f-1.out` |
+| CON-5 | fails "keeps signing": blocker 5 | `run-2026-12-14T03-34-35-389Z` |
+| CON-10 | failed on blocker 2; passed after the link repair | `run-2026-12-14T03-53-24-178Z`, `run-2026-12-14T07-03-34-880Z` |
+| CON-9 | 2 of 3 pass; the failure was a slow startup (the majority reached gap block 25 and stalled); a setup check now names that case | `run-2026-12-14T06-47-16-407Z` |
+| EXE-1 | 3 of 4 pass since the spec fix; one failure on bug G | `run-2026-12-14T04-57-47-725Z` |
+| EXE-6, RPC-2, RPC-3, DAT-5 | 1 pass each | `exe6-up7ac322f-1.out`, `rpc2-`, `rpc3-`, `dat5-up7ac322f-m4.out` |
+| DAT-2 | 3 pass | `dat2-up7ac322f-{4,5,6}.out` |
+| RPC-1 | fails on bugs A and B (C is logged, not asserted) | `run-2026-12-14T04-12-32-845Z` |
+| RPC-4 | fails on `7ac322f` (36 sign-transaction trace errors); passes on PR #193 (`da7ef42`) | `rpc4-up7ac322f-5.out`, `rpc4-pr193-1.out` |
+| DAT-1 | fails: blocker 3 (late-0 logged "Waiting for gap block" 95 times) | `run-2026-12-14T04-35-00-538Z` |
+| DAT-3 | fails: bug D | `run-2026-12-14T07-45-45-552Z` |
+| DAT-4 | fails: blocker 3 (3 runs); one run also stalled at 72 (bug F) | `run-2026-12-14T04-46-24-188Z`, `run-2026-12-14T07-41-02-491Z` |
+
+Can-fail checks (one deliberate break each, in a throwaway copy of the tree; each run failed, the break was
+then discarded): EXE-1 (sign `gasUsed` 0 → 1), EXE-6 (validator reward percent + 1), RPC-1 (pair offset + 1),
+RPC-2 (trie key off by one), RPC-3 (sign logs per transaction 1 → 2), RPC-4 on PR #193 (traced gas + 1),
+CON-9 (block hash compared at b + 1), DAT-2 (recorded balance + 1), DAT-5 (archive error check inverted).
+Outputs: `.run/<id>-canfail.out`, `.run/rpc4-pr193-canfail.out`. DAT-1, DAT-3 and DAT-4 cannot be checked
+this way until their blockers are fixed.
+
+Harness changes on 2026-12-14:
+
+- Startup link repair: all nodes are spawned at once, and a later node's first static dial sometimes reaches
+  an earlier node a few ms before its P2P listener is up ("connect: connection refused"; trace log in
+  `run-2026-12-14T06-52-07-303Z`). geth waits 35 s to redial, and `admin_addPeer` from the dialer cannot
+  override it. After 2 s, `waitReady` now has the earlier node dial each missing link; `startNetwork` takes
+  6-7 s instead of up to 40 s. This is the startup race behind blocker 6 and blocker 2's exposure; blocker 2
+  itself is unaffected (validator-0 seals block 1 before any repair).
+- Late nodes (`profiles/late.json`), `killNode`, `partition`/`heal`, `geth export`/`import` and
+  `canonicalHash` helpers, invariant monitor `exclude`/`include`, per-call RPC timeouts in the readiness wait.
+
+Not done: genesis generation reads the chainspec from `VIC_GETH_PATH` (`src/genesis/index.ts:58`), not from
+the `vicGethPath` recorded in `.run/bin/BUILD_INFO`; a run without `VIC_GETH_PATH` set uses `../vic-geth`'s
+chainspec with binaries built from another checkout, and nothing warns about it. Some go-ethereum trie
+vectors are not in `tests/unit/trie.test.ts`.
+
+## Milestone 5 Results on `7ac322f`
+
+One network at a time, `VIC_GETH_PATH=../vic-geth-upstream`; outputs in `.run/<id>-up7ac322f-<n>.out`.
+Can-fail checks ran in a throwaway copy of the tree (`.run/<id>-canfail.out`), one break each unless noted.
+
+| Scenario | Result | Can-fail check |
+|----------|--------|----------------|
+| CON-6 | Pass, both cases (`con6-up7ac322f-3`). Case B first stalled at checkpoint 60 (`run-2026-12-14T08-39-12-820Z`): the penalized X sealed block 60 but cannot be attested, and with Y not mining the next creator was two hops out of turn (40 s); Y now restarts at block 59 (agreed) | Default rule counting the wrong blocks: everyone penalized at 60 and 90 |
+| CON-7 | Pass, planted (`con7-up7ac322f-2p`) and windows (`-1`); the first planted run failed on the test's own validator-order assumption (fixed) | Windows case, shuffle seed + 1: NewAttestors differ at 60, 90, 120 |
+| EXE-4 | Pass (`exe4-up7ac322f-1`) | Sponsorship `>` → `>=`: step 7a reported as sponsored |
+| EXE-5 | Pass (`exe5-up7ac322f-2`); the first run never started (blocker 2, `run-2026-12-14T09-28-48-261Z`: validator-0 committed block 1 0.65 s after P2P start, before any peer) | Short holder given minFee + v: caught by the setup pre-check; with the pre-check skipped for that case (two edits), criterion 3 reports the transaction mined on every node |
+| CON-11 | Pass (`con11-up7ac322f-2`, and `-3` with timer traffic); the first run failed on a test bug (`map(getAddress)` passed the index as chainId) | Pre-TIP2019 reward counting sign blocks only: criteria 1, 2 and the supply invariant fail. An earlier attempt stopped at a traffic precondition (block 160 empty): per-head traffic cannot fill every block, because a validator builds n + 1 the moment it imports n; CON-11 now sends on a 1 s timer (agreed) |
+| RPC-5 | Pass (`rpc5-up7ac322f-4`) after two test fixes for upstream geth 1.10.7 GraphQL input quirks: `Long` variables must be decimal strings (a JSON number decodes as float64, refused), and `FilterCriteria.fromBlock/toBlock` must be 0x-hex (`*hexutil.Uint64` behind a `Long` schema type) | JSON-RPC block n − 1: criteria 2-5 fail |
+| EXE-8, EXE-3, CON-3 | Rerun after the shared fee-code change: pass (`*-up7ac322f-m5`) | — |
+
+Shared-code changes (every network test): the supply invariant subtracts the unused gas burned between Atlas
+and AtlasRefresh (no RPC cost on existing profiles, where AtlasRefresh is at 0); the reward oracle models
+pre-TIP2019 counting; the pair oracle takes a TIPRandomize flag (default on); the fee recipient uses exclusive
+TIPGasPrice and the VRC25 fee model when registry code is deployed. A fresh-subagent review of the diff found
+no oracle that disagrees with vic-geth; its test findings were fixed (CON-7 revert check now includes
+checkpoint blocks and uses the `src/chain/` phase helpers; RPC-5 no longer swallows GraphQL errors; CON-11's
+traffic end comes from `prometheusBlock`).
+
+Observed, not asserted: a validator penalized at checkpoint C still seals block C when in turn, but no one can
+attest it (C's attestor comes from C's new list), which costs an out-of-turn wait at every such checkpoint.
+
 ## Current Blockers
 
-All are vic-geth bugs on `3d79a29`, for the team to fix. Open PR: #152 for blocker 1 (draft). Merged into `posv-v1.10.7` (`726359e`): #151 for blocker 4, #142 for blocker 7.
+All are vic-geth bugs. On `7ac322f`: blocker 1 is fixed (PR #152), blocker 4 is fixed (PR #151),
+blockers 2, 3, 5 and 6 are still open, and bugs A-G below are new. Native sign-transaction tracing is
+fixed by PR #193 (open). Blocker 6's trigger (the startup dial race) no longer happens in suite runs since
+the link repair; the vic-geth behaviour behind it is unchanged.
+
+### New on 2026-12-14 (on `7ac322f`)
+
+### A. `posv_getValidators` / `posvdebug_getValidators` reverse candidates with equal caps
+
+- Where: `internal/victionapi/validator.go:91-94` and `eth/api_posv.go:500-504` call `sort.SliceStable(...,
+  func(i, j) bool { return a[i].Capacity.Cmp(a[j].Capacity) >= 0 })`. `>=` is not a strict ordering, so
+  with equal caps `less(i, j)` and `less(j, i)` are both true; the insertion sort inside SliceStable then
+  moves each tied element in front of the others, which reverses them. The method reports
+  `sortType: "stable"` (Atlas), but it does not keep the order of tied entries.
+- Impact: with more tied candidates than `validatorMaxCount`, this order decides who is cut. Every vic-geth
+  node computes the same order, so it does not fork the network, but it is not what "stable" implies,
+  and an alternative implementation that sorts correctly would elect a different set.
+- Evidence: RPC-1, `.run/rpc1-up7ac322f-1.out`, `run-2026-12-14T04-12-32-845Z`. Genesis candidates in
+  contract order `0x7099…, 0x3C44…, 0x90F7…`, all with cap 50000 VIC. `posv_getValidators(0)` and `(60)`
+  return `0x90F7…, 0x3C44…, 0x7099…` on the full and archive nodes.
+- Fix: use `> 0` (strict) in both comparators, after checking whether consensus already depends on the
+  current order at Atlas.
+
+### B. `posv_getSigner("latest")` returns `header is nil`
+
+- Where: `consensus/posv/api.go:134-135`. `latest` decodes as `rpc.LatestBlockNumber` (−1) and is looked
+  up as `GetHeaderByNumber(uint64(-1))`, so the header is nil. `posv_getSigners("latest")` handles it
+  (`api.go:69-70`).
+- Evidence: RPC-1, `run-2026-12-14T04-12-32-845Z`: `posv_getSigner("latest"): Error: posv_getSigner: header is nil`.
+
+### C. `posv_getSigner()` / `posv_getSigner(null)` panics in the handler
+
+- Where: `consensus/posv/api.go:126-128`. With no argument, `rlpOrBlockNr` is a nil pointer and `.RLP` is
+  dereferenced. The RPC layer recovers (`rpc/service.go:200`); the node stays up.
+- Evidence: `run-2026-12-14T04-12-32-845Z/full.log` at `11:15:45.052`:
+  `ERROR RPC method posv_getSigner crashed: runtime error: invalid memory address or nil pointer dereference`.
+- Upstream clique has the same pattern.
+
+### D. `geth import` cannot import a PoSV chain
+
+- Where: `cmd/utils/flags.go:1903-1915` (`MakeChain`). The function builds a clique engine if the config
+  has `Clique` and an ethash engine otherwise, never PoSV. `geth import` therefore validates PoSV blocks
+  with ethash rules.
+- Evidence: DAT-3, `.run/dat3-up7ac322f-m4.out`, `run-2026-12-14T04-43-08-697Z`. The node exported 0..95
+  from the archive node's datadir, then ran
+  `geth --datadir <run>/late-0 import <run>/export.rlp`. The log shows
+  `Disk storage enabled for ethash caches`, then BAD BLOCK at block 1
+  `extra-data too long: 97 > 32`, then `Import error: invalid block 95`, and the process exits with code 1.
+- Other `MakeChain` users (`geth dump`, `snapshot`, …) probably have the same problem. This was not checked.
+
+### E. Any zero-price call to a token whose registry capacity is low gets mined for free
+
+- Found by reading the source (the EXE-5 draft); not yet run on a network.
+- The txpool admits a zero-price call to a registered token when its capacity is merely above 0
+  (`core/tx_pool_posv.go:56-63`). Execution sponsors the call only when capacity is above
+  gasLimit × `VRC25GasPrice` (`core/state_transition_viction.go:51-53`). Otherwise it falls back to
+  normal gas buying at the transaction's own price, which is 0. So with capacity ≤ gasLimit × P, nobody
+  pays.
+
+### F. Possible: the chain stops after a non-validator peer is rewound and reconnected
+
+- DAT-4, `run-2026-12-14T04-46-24-188Z`. Times are local:
+  - 11:48:46.006: validator-0 (in turn) committed work for block 71.
+  - 11:48:46.6: the full node was disconnected from all peers, rewound with `debug_setHead(57)`, and
+    reconnected at 11:48:46.624.
+  - No peer ever received validator-0's block 71. validator-1 made 71 out of turn at 11:48:58, and
+    validator-2 made 72.
+  - At block 73, validator-0 (11:49:00.507, in turn) and validator-2 (11:49:12, out of turn) both logged
+    `Commit new mining work` and nothing else. validator-1 logged `Signed recently, must wait for others`.
+  - The head stayed at 72 until the run stopped at 11:50:47. The invariant monitor reported
+    `liveness: head stuck at 72`.
+- No error was logged. vic-geth does not log seals at this verbosity. It did not reproduce in the second
+  DAT-4 run (`run-2026-12-14T05-00-34-350Z`, invariants clean), so it is intermittent (1 of 2).
+
+### G. A validator's special transactions can skip a nonce, so a sign transaction misses its window
+
+- Where: `internal/victionapi/common.go:143-152` (`NextNonce`). It returns the head state's nonce plus
+  `len(txPool.Pending()[addr])`. Right after a block includes one of the validator's transactions, the
+  pool can still list that transaction as pending, so the result is one too high. The next special
+  transaction then sits in the queue behind a nonce gap until later transactions fill it.
+- Legacy took the nonce from the pool's own pending state: `victionchain/contracts/utils.go:87`,
+  `pool.State().GetNonce`.
+- Evidence: EXE-1, `.run/exe1-up7ac322f-3.out`, `run-2026-12-14T04-57-47-725Z`, `validator-0.log`.
+  - `[SignBlock]` / `[RandomNumber] Submitted transaction` nonces, in order:
+    0 (11:58:00), 1, 2, 3 (randomize), **5** (11:58:30), 4 (randomize), **8** (11:58:40, sign for
+    block 25), 6 (11:58:50), 7 (11:59:00).
+  - The sign transaction for block 25 had to wait for nonces 6 and 7, so it was not mined by block 35.
+    EXE-1 reports: `validator 0x7099… has no mined sign(25, …) in 1..35`.
+- Impact: late or missing block signatures cost the validator rewards. If it happens often enough,
+  the validator could fall below the signing threshold and be penalized.
+
+### Blockers from earlier builds
 
 ### 1. Self-attested blocks stall the chain (main blocker)
 
@@ -456,14 +614,9 @@ the first self-paired block after the first epoch; their heights were not checke
 
 ## Next Steps
 
-0. EXE-2 and EXE-3: rerun 5 in a row once blockers 2 and 6 are addressed (both start from the startup dial race; the fix is not decided). Decide whether to add a Prometheus profile for EIP-2028's 16-gas side.
-1. With the machine kept awake (lid open, on power): the CON-8 can-fail check (finality rounded up). CON-3,
-   smoke, CON-1, and CON-12 each passed one run on 2026-12-10 on the PR #152 build (see
-   [PR #152 Results](#pr-152-results)).
-2. Can-fail checks for the penalty oracle (CON-4/CON-5) and the turn and pair checks (CON-2, CON-10).
-3. 5 in a row for CON-2, CON-3, CON-10; for CON-4 and CON-5 on PR #152 (or once it is merged).
-4. The team: merge PR #152 for blocker 1; fix blockers 2, 3, 5 and 6. PRs #151 (blocker 4) and #142 (blocker 7) are merged. Then rerun EXE-8 (5 in a row) and its can-fail check.
-5. Run `bun test tests/smoke` 5 times in a row to close Milestone 1 (blockers 1 and 2 affect it too).
+1. Final round on one fixed build: every tier 5 in a row, no retries.
+2. The team: fix blockers 2, 3, 5 and bugs A-G; merge PR #193. Then rerun DAT-1, DAT-3, DAT-4, RPC-1,
+   RPC-4 and their can-fail checks.
 
 ## Open Questions
 

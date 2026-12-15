@@ -50,10 +50,15 @@ viction-test-suite/
 ├── package.json / bun.lock / tsconfig.json
 ├── profiles/                   # network profiles: validator count, PoSV/Viction params, forks
 │   ├── default.json
-│   ├── forks.json
+│   ├── forks.json              # the Viction forks one by one, mid-epoch, 45 … 170 (CON-11)
 │   ├── join.json               # default plus one standby validator and validatorMaxCount 3 (CON-2)
+│   ├── late.json               # default plus one late node, started by the test (DAT-1, DAT-3)
+│   ├── pre-tipsigning.json     # default without tipSigningBlock and the forks ordered after it (CON-6 case B)
+│   ├── randomize-planted.json  # default plus valid secrets and openings planted in genesis (CON-7)
+│   ├── randomize-windows.json  # default with the randomize contract's windows set to the epoch (CON-7)
 │   ├── randomize-short-secret.json # default plus a 1-byte randomize secret for validator-2 in genesis (CON-13)
-│   └── vrc25.json              # default plus the VRC25 registry and a fixture token (EXE-8)
+│   ├── vrc25.json              # default plus the VRC25 registry and a fixture token (EXE-8)
+│   └── vrc25-fees.json         # default plus the registry and working tokens (EXE-4, EXE-5)
 ├── src/
 │   ├── build/                  # go build of geth + evm into .run/bin
 │   ├── genesis/                # PoSV genesis generator (system contracts, checkpoint extraData)
@@ -129,7 +134,10 @@ It must produce:
    `vic-geth/contracts/*/contract/build/*.bin`. The dump lists the created account's runtime code
    and its storage keyed by raw slot; values are left-padded to 32 bytes and the account is placed
    at its system address. Because the bytecode is the one vic-geth ships, the storage layout is the
-   one vic-geth's state code reads. Contracts:
+   one vic-geth's state code reads. One exception, agreed with the user on 2026-12-14: the
+   `randomize-windows` profile (CON-7) patches the randomize contract's hardcoded window constants
+   (900 / 800 / 850) to the profile's epoch and commit / reveal blocks, because the shipped windows
+   open only from block 800. Contracts:
    - the validator contract at `validatorContract`. Constructor args: the initial validators as
      candidates, 50,000 VIC cap each, one owner for all of them, min candidate cap 50,000 VIC,
      min voter cap 25 VIC, max validators 150, candidate and voter withdraw delays of 10 blocks.
@@ -163,7 +171,8 @@ Times are scaled so that one epoch takes about one minute.
 - All Viction TIPs, Saigon, Atlas, and AtlasRefresh activate at 0. With no code at the VRC25 registry
   address, Atlas fee handling falls back to normal transactions.
 - `prometheusBlock`, `berlinBlock`, and `londonBlock` stay unset (see §11 for Prometheus).
-- `forks.json` instead activates the Viction forks one by one at epoch boundaries.
+- `forks.json` instead activates the Viction forks one by one, each mid-epoch and off every checkpoint
+  and gap block, so each boundary is a block of its own (agreed with the user on 2026-12-14; see CON-11).
 
 **Reward timing:** no reward is paid at the first checkpoint, so the first reward is at block
 `2 × epoch` (60). The reward paid at checkpoint N covers blocks N−2E+1 … N−E (E = epoch length). It
@@ -186,49 +195,52 @@ that the method agrees with itself.
 
 | ID | Scenario | Milestone | Status |
 |----|----------|-----------|--------|
-| [SMK-1](scenarios/smoke/SMK-1.md) | Network boots from generated genesis | 1 | Written; flaky (chain stall) |
-| [SMK-2](scenarios/smoke/SMK-2.md) | Blocks are produced | 1 | Written; flaky (chain stall) |
-| [SMK-3](scenarios/smoke/SMK-3.md) | Epoch switch | 1 | Written; flaky (chain stall) |
-| [SMK-4](scenarios/smoke/SMK-4.md) | Rewards at checkpoint | 1 | Written; flaky (chain stall) |
-| [SMK-5](scenarios/smoke/SMK-5.md) | Basic transfer and contract call | 1 | Written; flaky (chain stall) |
-| [SMK-6](scenarios/smoke/SMK-6.md) | posv RPC sanity | 1 | Written; flaky (chain stall) |
-| [CON-1](scenarios/consensus/CON-1.md) | Out-of-turn replacement | 2 | Written; fails on vic-geth `ef9d5e7` (no block is built for a missed turn when the txpool is empty); passes 5 in a row on the fix in vic-geth PR #149 (`5b88a38`), not merged yet |
-| [CON-2](scenarios/consensus/CON-2.md) | New candidate joins the validator set | 2 | Written; passed 1 of 1 on vic-geth `3d79a29`; 5 in a row not run yet |
-| [CON-3](scenarios/consensus/CON-3.md) | Unvote, resign, and withdraw | 2 | Written; first run failed on an oracle mistake (the withdraw fee returns to the owner of the block's validator), fixed, not rerun yet |
-| [CON-4](scenarios/consensus/CON-4.md) | Penalty | 2 | Written; fails on vic-geth `3d79a29`: the chain stalls at a block whose creator is its own attestor (see `.agents/status.md`) |
-| [CON-5](scenarios/consensus/CON-5.md) | Comeback | 2 | Written; fails on vic-geth `3d79a29`: the chain stalls at a block whose creator is its own attestor (see `.agents/status.md`) |
-| [CON-6](scenarios/consensus/CON-6.md) | TIPSigning penalty | 5 | Not started |
-| [CON-7](scenarios/consensus/CON-7.md) | Randomize | 5 | Not started |
-| [CON-8](scenarios/consensus/CON-8.md) | Finality | 2 | Passing: 5 in a row on vic-geth `3d79a29`; can-fail check not run yet |
-| [CON-9](scenarios/consensus/CON-9.md) | Partition and heal | 4 | Not started |
-| [CON-10](scenarios/consensus/CON-10.md) | Validator restart | 2 | Written; flaky on vic-geth `3d79a29`: 3 of 5 passed; one run never started (block 1 lost), one stalled at a self-attested block |
-| [CON-11](scenarios/consensus/CON-11.md) | Fork transitions | 5 | Not started; needs `profiles/forks.json`, which doesn't exist yet |
-| [CON-12](scenarios/consensus/CON-12.md) | Checkpoint after a validator-set change | 2 | Written; fails on vic-geth `db7b322` (checkpoint lists the old validators); passes 5 in a row on the fix in vic-geth PR #148 (`e3d9b37`), merged as `ef9d5e7` |
-| [CON-13](scenarios/consensus/CON-13.md) | A randomize secret shorter than an AES block does not stop the chain | 2 | Written; fails on vic-geth `70dd31c` + PR #152 patch (no validator can prepare checkpoint 30: `ciphertext too short`; the chain stops at 29); passes 5 in a row on the fix in vic-geth PR #142 (`1a85fa5`, with the PR #152 patch), not merged yet; can-fail check done |
-| [EXE-1](scenarios/execution/EXE-1.md) | Special transactions | 3 | Not started |
-| [EXE-2](scenarios/execution/EXE-2.md) | Normal txpool behaviour | 3 | Written; on vic-geth `70dd31c` + PR #152 patch: 4 of 5 in the final round (one agreement violation: a reorg burst at blocks 5-7 after an 18 s stall, not the test's transactions); the earlier version passed 5 of 5; can-fail check done |
-| [EXE-3](scenarios/execution/EXE-3.md) | Ethereum compatibility | 3 | Written; on vic-geth `70dd31c` + PR #152 patch: 3 of 5 in the final round, both failures the chain never starting (blocker 2); passed all 9 runs on the corrected tests where the chain started; can-fail check done |
-| [EXE-4](scenarios/execution/EXE-4.md) | VRC25 / TRC21 issuer-paid fees | 5 | Not started |
-| [EXE-5](scenarios/execution/EXE-5.md) | Zero-gas contract behaviour | 5 | Not started |
-| [EXE-6](scenarios/execution/EXE-6.md) | Reward split with voters | 3 | Not started |
-| [EXE-7](scenarios/execution/EXE-7.md) | Special transactions are mined by any validator | 3 | Written; fails on vic-geth `ef9d5e7` (a validator's zero-fee special transactions are mined only in its own blocks); passes 5 in a row on the fix in vic-geth PR #150 (`46885ed`) merged locally with PR #149, neither merged yet |
-| [EXE-8](scenarios/execution/EXE-8.md) | A failed sponsored VRC25 transaction is charged the same by the creator and every importer | 3 | Written; fails on vic-geth `3d79a29` (the miner skips the token fee import charges, so every node rejects the block and the chain halts); passing path not run yet: no fixed build |
-| [DAT-1](scenarios/data/DAT-1.md) | Fresh full node sync | 4 | Not started |
-| [DAT-2](scenarios/data/DAT-2.md) | Node restart keeps state | 4 | Not started |
-| [DAT-3](scenarios/data/DAT-3.md) | Export and import | 4 | Not started |
-| [DAT-4](scenarios/data/DAT-4.md) | `debug_setHead` across a checkpoint | 4 | Not started |
-| [DAT-5](scenarios/data/DAT-5.md) | Archive vs full node history | 4 | Not started |
-| [RPC-1](scenarios/rpc/RPC-1.md) | Every `posv_*` / `posvdebug_*` method | 3 | Not started |
-| [RPC-2](scenarios/rpc/RPC-2.md) | `eth_*` conformance on PoSV blocks | 3 | Not started |
-| [RPC-3](scenarios/rpc/RPC-3.md) | WebSocket subscriptions | 3 | Not started |
-| [RPC-4](scenarios/rpc/RPC-4.md) | Tracing | 3 | Not started |
-| [RPC-5](scenarios/rpc/RPC-5.md) | GraphQL agrees with JSON-RPC | 5 | Not started |
+| [SMK-1](scenarios/smoke/SMK-1.md) | Network boots from generated genesis | 1 | Written; on vic-geth `7ac322f`: passed 3 of 4 runs; the failure was a harness startup hang (since reverted) |
+| [SMK-2](scenarios/smoke/SMK-2.md) | Blocks are produced | 1 | Written; on vic-geth `7ac322f`: passed 3 of 4 runs; the failure was a harness startup hang (since reverted) |
+| [SMK-3](scenarios/smoke/SMK-3.md) | Epoch switch | 1 | Written; on vic-geth `7ac322f`: passed 3 of 4 runs; the failure was a harness startup hang (since reverted) |
+| [SMK-4](scenarios/smoke/SMK-4.md) | Rewards at checkpoint | 1 | Written; on vic-geth `7ac322f`: passed 3 of 4 runs; the failure was a harness startup hang (since reverted) |
+| [SMK-5](scenarios/smoke/SMK-5.md) | Basic transfer and contract call | 1 | Written; on vic-geth `7ac322f`: passed 3 of 4 runs; the failure was a harness startup hang (since reverted) |
+| [SMK-6](scenarios/smoke/SMK-6.md) | posv RPC sanity | 1 | Written; on vic-geth `7ac322f`: passed 3 of 4 runs; the failure was a harness startup hang (since reverted) |
+| [CON-1](scenarios/consensus/CON-1.md) | Out-of-turn replacement | 2 | Written; passed 1 run on vic-geth `7ac322f` (PR #149 merged); 5 in a row not run yet |
+| [CON-2](scenarios/consensus/CON-2.md) | New candidate joins the validator set | 2 | Written; passed 1 run on vic-geth `7ac322f`; 5 in a row not run yet |
+| [CON-3](scenarios/consensus/CON-3.md) | Unvote, resign, and withdraw | 2 | Written; passed 1 run on vic-geth `7ac322f`; 5 in a row not run yet |
+| [CON-4](scenarios/consensus/CON-4.md) | Penalty | 2 | Written; passed 1 run on vic-geth `7ac322f` (blocker 1 fixed by PR #152); 5 in a row not run yet |
+| [CON-5](scenarios/consensus/CON-5.md) | Comeback | 2 | Written; fails "keeps signing" on vic-geth `7ac322f`: a penalized validator's sign transactions are never mined (blocker 5, `.agents/status.md`) |
+| [CON-6](scenarios/consensus/CON-6.md) | TIPSigning penalty | 5 | Written; passed 1 run (both cases) on vic-geth `7ac322f`; can-fail check done (Default rule counting the wrong blocks); 5 in a row not run yet |
+| [CON-7](scenarios/consensus/CON-7.md) | Randomize | 5 | Written; passed 1 run of each case on vic-geth `7ac322f` (the planted case after a fix to the test's validator order; both again after the review fixes); can-fail check done (shuffle seed + 1); 5 in a row not run yet |
+| [CON-8](scenarios/consensus/CON-8.md) | Finality | 2 | Passing: 5 in a row on vic-geth `3d79a29`, 1 run on vic-geth `7ac322f`; can-fail check not confirmed |
+| [CON-9](scenarios/consensus/CON-9.md) | Partition and heal | 4 | Written; on vic-geth `7ac322f`: passed 2 of 3 runs; the failure was a slow startup that left too few blocks before gap block 25 (fixed by the startup link repair; the test now stops with a setup error in that case); can-fail check done |
+| [CON-10](scenarios/consensus/CON-10.md) | Validator restart | 2 | Written; on vic-geth `7ac322f`: failed 1 run on blocker 2 (the chain never started), passed 1 run after the startup link repair |
+| [CON-11](scenarios/consensus/CON-11.md) | Fork transitions | 5 | Written; passed on vic-geth `7ac322f` (after fixing the test's address comparison, and with timer traffic as agreed 2026-12-14; per-head traffic left block 160 empty once); can-fail check done (pre-TIP2019 reward counting sign blocks only: criteria 1, 2 and the supply invariant fail); 5 in a row not run yet |
+| [CON-12](scenarios/consensus/CON-12.md) | Checkpoint after a validator-set change | 2 | Written; passed 1 run on vic-geth `7ac322f`; 5 in a row not run yet |
+| [CON-13](scenarios/consensus/CON-13.md) | A randomize secret shorter than an AES block does not stop the chain | 2 | Written; passed 1 run on vic-geth `7ac322f`; 5 in a row not run yet |
+| [EXE-1](scenarios/execution/EXE-1.md) | Special transactions | 3 | Written; on vic-geth `7ac322f`: passed 3 of 4 runs since the spec fix (randomize transactions revert outside their 900-block windows); one failure on bug G (a sign transaction delayed by a nonce gap); can-fail check done |
+| [EXE-2](scenarios/execution/EXE-2.md) | Normal txpool behaviour | 3 | Written; passed 1 run on vic-geth `7ac322f`; 5 in a row not run yet |
+| [EXE-3](scenarios/execution/EXE-3.md) | Ethereum compatibility | 3 | Written; passed 1 run on vic-geth `7ac322f`; 5 in a row not run yet |
+| [EXE-4](scenarios/execution/EXE-4.md) | VRC25 / TRC21 issuer-paid fees | 5 | Written; passed 1 run on vic-geth `7ac322f`; can-fail check done (sponsorship `>` → `>=`); 5 in a row not run yet |
+| [EXE-5](scenarios/execution/EXE-5.md) | Zero-gas contract behaviour | 5 | Written; on vic-geth `7ac322f`: first run never started (blocker 2), then passed 1 run; can-fail checks done (short holder given minFee + v: caught by the setup pre-check, and by criterion 3 with the pre-check skipped for that case); 5 in a row not run yet |
+| [EXE-6](scenarios/execution/EXE-6.md) | Reward split with voters | 3 | Written; passed 1 run on vic-geth `7ac322f`; can-fail check done |
+| [EXE-7](scenarios/execution/EXE-7.md) | Special transactions are mined by any validator | 3 | Written; passed 1 run on vic-geth `7ac322f` (PRs #149 and #150 merged); 5 in a row not run yet |
+| [EXE-8](scenarios/execution/EXE-8.md) | A failed sponsored VRC25 transaction is charged the same by the creator and every importer | 3 | Written; passed 1 run on vic-geth `7ac322f` (PR #151 merged); 5 in a row not run yet |
+| [DAT-1](scenarios/data/DAT-1.md) | Fresh full node sync | 4 | Written; fails on vic-geth `7ac322f`: the new node waits for the gap block (blocker 3) |
+| [DAT-2](scenarios/data/DAT-2.md) | Node restart keeps state | 4 | Written; passed 3 runs on vic-geth `7ac322f`; can-fail check done |
+| [DAT-3](scenarios/data/DAT-3.md) | Export and import | 4 | Written; fails on vic-geth `7ac322f`: `geth import` builds an ethash engine (bug D), before blocker 3 is reached |
+| [DAT-4](scenarios/data/DAT-4.md) | `debug_setHead` across a checkpoint | 4 | Written; fails on vic-geth `7ac322f`: the rewound node waits for the gap block (blocker 3); 1 of 3 runs also stalled the chain (bug F) |
+| [DAT-5](scenarios/data/DAT-5.md) | Archive vs full node history | 4 | Written; passed 1 run on vic-geth `7ac322f`; can-fail check done |
+| [RPC-1](scenarios/rpc/RPC-1.md) | Every `posv_*` / `posvdebug_*` method | 3 | Written; fails on vic-geth `7ac322f` on bugs A (equal caps reversed) and B (`posv_getSigner("latest")`); can-fail check done |
+| [RPC-2](scenarios/rpc/RPC-2.md) | `eth_*` conformance on PoSV blocks | 3 | Written; passed 1 run on vic-geth `7ac322f`; can-fail check done |
+| [RPC-3](scenarios/rpc/RPC-3.md) | WebSocket subscriptions | 3 | Written; passed 1 run on vic-geth `7ac322f`; can-fail check done |
+| [RPC-4](scenarios/rpc/RPC-4.md) | Tracing | 3 | Written; fails on vic-geth `7ac322f`: native sign transactions are traced through the EVM; passes on vic-geth PR #193 (`da7ef42`, open); can-fail check done on PR #193 |
+| [RPC-5](scenarios/rpc/RPC-5.md) | GraphQL agrees with JSON-RPC | 5 | Written; passed 1 run on vic-geth `7ac322f` (after fixing the test's GraphQL argument types for geth 1.10.7; again after the review fixes); can-fail check done (JSON-RPC block n − 1); 5 in a row not run yet |
 
 ## 6. Invariants (checked during every scenario)
 
 - **Agreement:** at every height that all nodes have reached, the block hash and state root are equal.
 - **Liveness:** the head advances at least once every `period × N + out-of-turn wait`.
-- **Supply:** total supply changes only by checkpoint rewards (and any configured fund events).
+- **Supply:** total supply changes only by checkpoint rewards, any configured fund events, and, from
+  `atlasBlock` until `atlasRefreshBlock` with a VRC25 registry configured, the unused gas of unsponsored
+  transactions, which is burned (Σ `(gasLimit − gasUsed) × gasPrice`, `core/state_transition_viction.go`
+  `refundGasZG`).
 - **Checkpoint shape:** every block with `number % epoch == 0` has a well-formed validator list
   in `extraData`.
 
@@ -299,4 +311,6 @@ that the method agrees with itself.
   `cmd/utils/flags.go`. Is a built-in devnet flag planned that the suite should use instead of its own
   genesis? Who answers: vic-geth maintainers.
 - What does `prometheusBlock` change, and does any scenario need to exercise it? Who answers:
-  vic-geth maintainers.
+  vic-geth maintainers. Partly answered by reading the code: it turns on EIP-2028 calldata pricing (16 instead
+  of 68 gas per non-zero byte), which CON-11 checks, and switches the state journal to geth's revert
+  behaviour, which is not observable from outside. Still open: whether anything else depends on it.

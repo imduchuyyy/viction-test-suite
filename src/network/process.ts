@@ -15,6 +15,8 @@ export function spawnDetached(cmd: string[], logPath: string): number {
 }
 
 export function isAlive(pid: number): boolean {
+  // kill(0, 0) signals the whole process group: a node never spawned (pid 0) is not alive.
+  if (pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;

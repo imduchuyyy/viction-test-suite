@@ -3,13 +3,14 @@ import { isSignBlock } from "../chain/epoch.ts";
 import { type PosvHeader, penaltiesFrom, recoverCreator, validatorsFromExtra } from "../chain/header.ts";
 import { getPosvHeader } from "../client/blocks.ts";
 import type { Genesis } from "../genesis/index.ts";
+import { forkActive } from "./gas.ts";
 import { collectSignatures } from "./signatures.ts";
 import { expectedNextValidators } from "./validators.ts";
 
 /**
- * Expected `Penalties` and validator list of a checkpoint, with TIPSigning and TIPRandomize active.
- * Mirrors PenalizeValidatorsTIPSigning in internal/victionapi/penalty.go and the checkpoint branch
- * of Prepare in consensus/posv/posv.go.
+ * Expected `Penalties` and validator list of a checkpoint. From TIPSigning on (with TIPRandomize active):
+ * PenalizeValidatorsTIPSigning in internal/victionapi/penalty.go; before it: PenalizeValidatorsDefault.
+ * The validator list follows the checkpoint branch of Prepare in consensus/posv/posv.go under both rules.
  */
 
 export interface PenaltyInputs {
@@ -45,6 +46,38 @@ export function expectedPenalties(inputs: PenaltyInputs): Address[] {
   return [...penalties, ...comebacks];
 }
 
+/** Inputs of the pre-TIPSigning penalty rule for checkpoint C. */
+export interface DefaultPenaltyInputs {
+  /** Validators listed in the previous checkpoint (C − epoch), in extraData order. */
+  prevValidators: Address[];
+  /** The checkpoint C. */
+  checkpoint: number;
+  epoch: number;
+  /** viction.validatorSignInterval. */
+  signInterval: number;
+  /** Chain config tip2019Block (undefined when unset). */
+  tip2019Block: unknown;
+  /** Senders of successful sign transactions, by the number of the block they sign (blocks C − epoch … C − 1). */
+  signersByNumber: ReadonlyMap<number, readonly Address[]>;
+}
+
+/**
+ * Penalties written into checkpoint C before TIPSigning: every validator of checkpoint C − epoch with no
+ * block-sign entry for any block C − epoch … C − 1 that counts (every block before TIP2019, from then on only
+ * blocks with number % signInterval == 0), in extraData order. Blocks created do not matter. The first
+ * checkpoint never has penalties. Mirrors PenalizeValidatorsDefault in internal/victionapi/penalty.go.
+ */
+export function expectedPenaltiesDefault(inputs: DefaultPenaltyInputs): Address[] {
+  const prev = inputs.checkpoint - inputs.epoch;
+  if (prev <= 0) return [];
+  const signed = new Set<Address>();
+  for (let n = prev; n < inputs.checkpoint; n++) {
+    if (n % inputs.signInterval !== 0 && forkActive(inputs.tip2019Block, n)) continue;
+    for (const signer of inputs.signersByNumber.get(n) ?? []) signed.add(signer);
+  }
+  return inputs.prevValidators.filter((v) => !signed.has(v));
+}
+
 /**
  * Validators written into checkpoint C's extraData: the candidates without C's penalties and without
  * the penalties of the `penaltyEpochCount` checkpoints before it, in ascending address order
@@ -72,9 +105,14 @@ export async function expectedCheckpoint(client: PublicClient, genesis: Genesis,
   const { epoch, gap } = genesis.config.posv;
   const viction = genesis.config.viction;
   if (checkpoint % epoch !== 0 || checkpoint === 0) throw new Error(`${checkpoint} is not a checkpoint after the genesis`);
-  for (const fork of ["tipSigningBlock", "tipRandomizeBlock", "tip2019Block"]) {
-    const at = genesis.config[fork];
-    if (typeof at !== "number" || at > checkpoint - epoch) throw new Error(`penalty oracle models TIPSigning rules only; ${fork} is ${at}`);
+  // vic-geth picks the rule by IsTIPSigning(checkpoint) (eth/backend_viction.go PosvGetPenalties).
+  const tipSigning = forkActive(genesis.config.tipSigningBlock, checkpoint);
+  if (tipSigning) {
+    // The TIPSigning rule is modelled only for an epoch entirely after TIPSigning, TIPRandomize, and TIP2019.
+    for (const fork of ["tipSigningBlock", "tipRandomizeBlock", "tip2019Block"]) {
+      const at = genesis.config[fork];
+      if (typeof at !== "number" || at > checkpoint - epoch) throw new Error(`penalty oracle models the TIPSigning rule only for epochs after the fork; ${fork} is ${at}`);
+    }
   }
   const penaltyEpochs = Number(viction.penaltyEpochCount);
   const comebackBlocks = Number(viction.penaltyComebackBlockCount);
@@ -90,6 +128,18 @@ export async function expectedCheckpoint(client: PublicClient, genesis: Genesis,
   }
 
   const prevValidators = validatorsFromExtra((await getPosvHeader(client, checkpoint - epoch)).extraData);
+  if (!tipSigning) {
+    const signersByNumber = await signersByBlockNumber(client, getAddress(viction.validatorBlockSignContract), checkpoint - epoch, checkpoint - 1);
+    const penalties = expectedPenaltiesDefault({
+      prevValidators,
+      checkpoint,
+      epoch,
+      signInterval: viction.validatorSignInterval,
+      tip2019Block: genesis.config.tip2019Block,
+      signersByNumber,
+    });
+    return { checkpoint, penalties, validators: expectedCheckpointValidators(candidates, penalties, earlierPenalties), earlierPenalties };
+  }
   const creators: Address[] = [];
   for (let n = checkpoint - epoch + 1; n < checkpoint; n++) creators.push(await recoverCreator(await getPosvHeader(client, n)));
 
@@ -106,6 +156,18 @@ export async function expectedCheckpoint(client: PublicClient, genesis: Genesis,
   const inputs: PenaltyInputs = { prevValidators, creators, minBlocks, candidates, comebackPenalties, comebackSigners };
   const penalties = expectedPenalties(inputs);
   return { checkpoint, penalties, validators: expectedCheckpointValidators(candidates, penalties, earlierPenalties), inputs, earlierPenalties };
+}
+
+/**
+ * Senders of successful sign transactions for each block `from`..`to`, by the signed block's number, from
+ * blocks and receipts. A sign for block s is mined after s, so the scan runs from `from` to `to`: signs of
+ * blocks s ≤ `to` mined after `to` are not counted, as vic-geth reads the contract state at `to`.
+ */
+export async function signersByBlockNumber(client: PublicClient, blockSigner: Address, from: number, to: number): Promise<Map<number, Address[]>> {
+  const { hashes, signersByHash } = await collectSignatures(client, blockSigner, from, to);
+  const out = new Map<number, Address[]>();
+  for (const [n, hash] of hashes) out.set(n, signersByHash.get(hash) ?? []);
+  return out;
 }
 
 /** Penalties and validators a checkpoint header actually carries. */

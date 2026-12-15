@@ -17,8 +17,12 @@ const RPC_APIS = "eth,net,web3,debug,txpool,admin,miner,posv,posvdebug";
 const PASSWORD = "viction-test-suite";
 const CURRENT_FILE = resolve(RUN_ROOT, "current");
 
-/** `standby`: a mining node whose etherbase is not a genesis candidate (profile.standbyValidators). */
-export type NodeRole = "validator" | "full" | "archive" | "standby";
+/**
+ * `standby`: a mining node whose etherbase is not a genesis candidate (profile.standbyValidators).
+ * `late`: a non-mining full node that startNetwork initialises but does not start (profile.lateNodes);
+ * a scenario starts it with startLateNode, for example to sync a fresh node.
+ */
+export type NodeRole = "validator" | "full" | "archive" | "standby" | "late";
 
 export interface NetworkNode {
   name: string;
@@ -53,6 +57,8 @@ export interface Network extends NetworkState {
   validators: NetworkNode[];
   /** Standby validator nodes, empty unless the profile sets standbyValidators. */
   standby: NetworkNode[];
+  /** Late nodes, empty unless the profile sets lateNodes; not started until startLateNode. */
+  late: NetworkNode[];
   fullNode: NetworkNode;
   archiveNode: NetworkNode;
   /** Stop every node of this network. */
@@ -66,12 +72,13 @@ interface NodePlan {
   account?: KeyedAccount;
 }
 
-function planNodes(accounts: Accounts): NodePlan[] {
+function planNodes(accounts: Accounts, lateNodes: number): NodePlan[] {
   const validators = accounts.validators.map((account, i): NodePlan => ({ name: `validator-${i}`, role: "validator", index: i, account }));
   const n = validators.length;
-  // Standby nodes come last, so the other nodes keep their ports and node keys.
+  // Standby and late nodes come last, so the other nodes keep their ports and node keys.
   const standby = accounts.standby.map((account, i): NodePlan => ({ name: `standby-${i}`, role: "standby", index: n + 2 + i, account }));
-  return [...validators, { name: "full", role: "full", index: n }, { name: "archive", role: "archive", index: n + 1 }, ...standby];
+  const late = Array.from({ length: lateNodes }, (_, i): NodePlan => ({ name: `late-${i}`, role: "late", index: n + 2 + standby.length + i }));
+  return [...validators, { name: "full", role: "full", index: n }, { name: "archive", role: "archive", index: n + 1 }, ...standby, ...late];
 }
 
 function gethArgs(node: NetworkNode, chainId: number, passwordFile: string, nodeKeyHex: string): string[] {
@@ -127,7 +134,7 @@ export async function startNetwork(profileName: string, opts: StartOptions): Pro
   console.log(`[network] run dir ${runDir}`);
   console.log(`[network] vic-geth ${build.commit}${build.dirty ? " (dirty)" : ""} from ${build.vicGethPath}`);
 
-  const plans = planNodes(accounts);
+  const plans = planNodes(accounts, profile.lateNodes ?? 0);
   const ports = plans.map((p) => ({ p2p: PORT_BASE + p.index * 10, http: PORT_BASE + p.index * 10 + 1, ws: PORT_BASE + p.index * 10 + 2 }));
   await assertPortsFree(ports.flatMap((p) => [p.p2p, p.http, p.ws]));
 
@@ -149,6 +156,8 @@ export async function startNetwork(profileName: string, opts: StartOptions): Pro
     enode: `enode://${nodeKeys[i]!.id}@127.0.0.1:${ports[i]!.p2p}`,
     pid: 0,
     account: p.account,
+    // A late node is initialised but not started, so waits and the monitor leave it out.
+    stopped: p.role === "late" ? true : undefined,
   }));
 
   const hashes = new Set<Hex>();
@@ -169,6 +178,7 @@ export async function startNetwork(profileName: string, opts: StartOptions): Pro
   await Bun.write(CURRENT_FILE, runDir);
   if (opts.stopOnExit) killOnExit(nodes);
   for (const [i, node] of nodes.entries()) {
+    if (node.role === "late") continue;
     node.pid = spawnDetached(gethArgs(node, profile.chainId, passwordFile, nodeKeys[i]!.keyHex), node.logPath);
     // Record every PID as soon as it exists, so a failed start can still be cleaned up later.
     await Bun.write(resolve(runDir, "network.json"), JSON.stringify(state, null, 2));
@@ -181,6 +191,7 @@ export async function startNetwork(profileName: string, opts: StartOptions): Pro
     accounts,
     validators: nodes.filter((n) => n.role === "validator"),
     standby: nodes.filter((n) => n.role === "standby"),
+    late: nodes.filter((n) => n.role === "late"),
     fullNode: nodes.find((n) => n.role === "full")!,
     archiveNode: nodes.find((n) => n.role === "archive")!,
     stop: () => stopNodes(nodes),
@@ -234,6 +245,7 @@ export async function restartNode(network: Network, node: NetworkNode, timeoutMs
   await writeState(network);
   // The node's static list holds only the nodes before it. The nodes after it redial it only after
   // their dial backoff (about 35s since their failed dial at the stop), so the restarted node dials them.
+  // A node before it may also hold it as static (startup link repair) and redial on its own backoff.
   const later = runningNodes(network).filter((n) => network.nodes.indexOf(n) > index);
   let dialed = later.length === 0;
   await waitFor(
@@ -261,6 +273,102 @@ export async function setMining(node: NetworkNode, on: boolean): Promise<void> {
   else await rpc<null>(node.rpcUrl, "miner_stop", []);
   const mining = await rpc<boolean>(node.rpcUrl, "eth_mining");
   if (mining !== on) throw new Error(`${node.name}: eth_mining is ${mining} after ${on ? "miner_start" : "miner_stop"}`);
+}
+
+/**
+ * Start a late node (profile.lateNodes) from its genesis-only datadir and wait until it serves the genesis
+ * and has a peer. It dials every node before it itself. The node stays marked stopped, so waits and the
+ * invariant monitor leave it out, until the scenario calls markRunning (for example once it has synced).
+ */
+export async function startLateNode(network: Network, node: NetworkNode, timeoutMs = 60_000): Promise<void> {
+  if (node.role !== "late") throw new Error(`${node.name} is not a late node`);
+  if (await isOurGeth(node.pid)) throw new Error(`${node.name} (pid ${node.pid}) is already running`);
+  const index = network.nodes.indexOf(node);
+  node.pid = spawnDetached(gethArgs(node, network.profile.chainId, resolve(network.runDir, "password"), deriveNodeKey(index).keyHex), node.logPath);
+  await writeState(network);
+  await waitFor(
+    async () => {
+      await assertNodeAlive(node);
+      const genesis = await rpc<{ hash: Hex }>(node.rpcUrl, "eth_getBlockByNumber", ["0x0", false]);
+      if (genesis.hash !== network.genesisHash) throw new WaitAbort(`${node.name} serves genesis ${genesis.hash}, expected ${network.genesisHash}`);
+      return (await rpc<unknown[]>(node.rpcUrl, "admin_peers")).length > 0 ? true : undefined;
+    },
+    { timeoutMs, intervalMs: 500, what: `${node.name} to start and get a peer` },
+  );
+  console.log(`[network] ${node.name} started (pid ${node.pid})`);
+}
+
+/** Put a started node back into waits and the invariant monitor. */
+export function markRunning(node: NetworkNode): void {
+  node.stopped = false;
+}
+
+/**
+ * Crash a node: SIGKILL, no clean shutdown. Like stopNode, the node is marked stopped first; restartNode
+ * starts it again.
+ */
+export async function killNode(node: NetworkNode, timeoutMs = 10_000): Promise<void> {
+  if (!(await isOurGeth(node.pid))) throw new Error(`${node.name} (pid ${node.pid}) is not running`);
+  node.stopped = true;
+  process.kill(node.pid, "SIGKILL");
+  await waitFor(async () => (isAlive(node.pid) ? undefined : true), { timeoutMs, intervalMs: 100, what: `${node.name} to exit after SIGKILL` });
+}
+
+/** devp2p node ID of a node, as admin_peers reports it (the enode's public key). */
+const nodeId = (node: NetworkNode) => node.enode.slice("enode://".length, node.enode.indexOf("@"));
+
+/** Whether `a` has `b` as a peer, by admin_peers on `a`. */
+async function connected(a: NetworkNode, b: NetworkNode, opts: { timeoutMs?: number } = {}): Promise<boolean> {
+  const peers = await rpc<{ id: string; enode: string }[]>(a.rpcUrl, "admin_peers", [], opts);
+  return peers.some((p) => p.enode.includes(nodeId(b)) || p.id === nodeId(b));
+}
+
+/**
+ * Cut every link between `groupA` and `groupB`: admin_removePeer on both ends, because RemovePeer only
+ * drops the static entry on the node it runs on and the other end would redial. Waits until no node of
+ * one group has a peer in the other.
+ */
+export async function partition(network: Network, groupA: NetworkNode[], groupB: NetworkNode[], timeoutMs = 30_000): Promise<void> {
+  // The later node of each pair holds the earlier one in static-nodes.json and would redial it, so it
+  // drops its static entry first. A redial already in flight can still connect; the wait removes again.
+  const pairs = groupA.flatMap((a) => groupB.map((b) => (network.nodes.indexOf(a) > network.nodes.indexOf(b) ? [a, b] : [b, a]) as [NetworkNode, NetworkNode]));
+  const removeAll = async () => {
+    for (const [later, earlier] of pairs) {
+      await rpc<boolean>(later.rpcUrl, "admin_removePeer", [earlier.enode]);
+      await rpc<boolean>(earlier.rpcUrl, "admin_removePeer", [later.enode]);
+    }
+  };
+  await removeAll();
+  await waitFor(
+    async () => {
+      for (const [x, y] of pairs) {
+        if ((await connected(x, y)) || (await connected(y, x))) {
+          await removeAll();
+          return undefined;
+        }
+      }
+      return true;
+    },
+    { timeoutMs, intervalMs: 500, what: `the partition between ${groupA.map((n) => n.name)} and ${groupB.map((n) => n.name)} to take effect` },
+  );
+  console.log(`[network] partitioned ${groupA.map((n) => n.name).join(",")} | ${groupB.map((n) => n.name).join(",")}`);
+}
+
+/**
+ * Reconnect every pair across `groupA` and `groupB`. Only the later node of each pair (in the network's
+ * node order) dials, as in the static-node setup: two nodes dialing each other at once drop both links.
+ */
+export async function heal(network: Network, groupA: NetworkNode[], groupB: NetworkNode[], timeoutMs = 90_000): Promise<void> {
+  const pairs = groupA.flatMap((a) => groupB.map((b) => (network.nodes.indexOf(a) > network.nodes.indexOf(b) ? [a, b] : [b, a]) as [NetworkNode, NetworkNode]));
+  for (const [dialer, target] of pairs) await rpc<boolean>(dialer.rpcUrl, "admin_addPeer", [target.enode]);
+  await waitFor(
+    async () => {
+      for (const [dialer, target] of pairs) if (!(await connected(dialer, target))) return undefined;
+      return true;
+    },
+    { timeoutMs, intervalMs: 500, what: `${groupA.map((n) => n.name)} and ${groupB.map((n) => n.name)} to reconnect` },
+  );
+  console.log(`[network] healed ${groupA.map((n) => n.name).join(",")} | ${groupB.map((n) => n.name).join(",")}`);
 }
 
 /** Persist the network's nodes (PIDs included) to <runDir>/network.json, for cleanup by later runs. */
@@ -298,18 +406,70 @@ export async function waitForHeight(network: Network, height: number, timeoutMs?
   );
 }
 
+/** Startup waits this long for the static dials before repairing the links still missing. */
+const REPAIR_LINKS_AFTER_MS = 2_000;
+/** Per-call limit for the RPCs of the readiness wait, so one stuck call cannot hang startup. */
+const READY_RPC_TIMEOUT_MS = 5_000;
+
+/**
+ * The node that should dial to repair a missing startup link between nodes i and j (indexes in the
+ * network's node order). Each node's static-nodes.json lists the nodes before it, so the later node made
+ * the failed dial; geth keeps it in its dial history for 35 s and refuses to redial before then, even on
+ * admin_addPeer. The earlier node has never dialed the later one, so it can connect at once.
+ */
+export function linkRepairDialer(i: number, j: number): { dialer: number; target: number } {
+  if (i === j) throw new Error(`no link from node ${i} to itself`);
+  return i < j ? { dialer: i, target: j } : { dialer: j, target: i };
+}
+
 async function waitReady(network: Network): Promise<void> {
-  const expectedPeers = network.nodes.length - 1;
+  const started = network.nodes.filter((n) => n.role !== "late");
+  const expectedPeers = started.length - 1;
+  // A later node's first static dial can reach an earlier node a few ms before its P2P listener is up
+  // ("connection refused"), and geth then waits 35 s (about 17 blocks) to redial. After
+  // REPAIR_LINKS_AFTER_MS the earlier node dials each link still missing. That link then becomes static
+  // on both ends; partition and heal handle both ends. Blocker 2 is unaffected: validator-0 seals block 1
+  // within a second of starting, before any repair.
+  let ready = false;
+  let repaired = 0;
+  const repairer = (async () => {
+    await Bun.sleep(REPAIR_LINKS_AFTER_MS);
+    const opts = { timeoutMs: READY_RPC_TIMEOUT_MS };
+    while (!ready) {
+      for (let j = 1; j < started.length && !ready; j++) {
+        for (let i = 0; i < j && !ready; i++) {
+          const [a, b] = [started[i]!, started[j]!];
+          const linked = await connected(a, b, opts).catch(() => true);
+          if (linked) continue;
+          const { dialer, target } = linkRepairDialer(i, j);
+          await rpc<boolean>(started[dialer]!.rpcUrl, "admin_addPeer", [started[target]!.enode], opts).catch(() => false);
+          repaired++;
+        }
+      }
+      await Bun.sleep(2_000);
+    }
+  })();
+  try {
+    await waitReadyPeers(network, started, expectedPeers);
+  } finally {
+    ready = true;
+    await repairer;
+  }
+  if (repaired > 0) console.log(`[network] repaired missing startup peer links with ${repaired} admin_addPeer call(s) from the earlier node`);
+}
+
+async function waitReadyPeers(network: Network, started: NetworkNode[], expectedPeers: number): Promise<void> {
+  const opts = { timeoutMs: READY_RPC_TIMEOUT_MS };
   await Promise.all(
-    network.nodes.map((node) =>
+    started.map((node) =>
       waitFor(
         async () => {
           await assertNodeAlive(node);
-          const genesis = await rpc<{ hash: Hex }>(node.rpcUrl, "eth_getBlockByNumber", ["0x0", false]);
+          const genesis = await rpc<{ hash: Hex }>(node.rpcUrl, "eth_getBlockByNumber", ["0x0", false], opts);
           if (genesis.hash !== network.genesisHash) {
             throw new WaitAbort(`${node.name} serves genesis ${genesis.hash}, expected ${network.genesisHash}`);
           }
-          const peers = await rpc<unknown[]>(node.rpcUrl, "admin_peers");
+          const peers = await rpc<unknown[]>(node.rpcUrl, "admin_peers", [], opts);
           return peers.length >= expectedPeers ? true : undefined;
         },
         // Static peers that drop are redialled only after a backoff of 30s or more, so allow two rounds.

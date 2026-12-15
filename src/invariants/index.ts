@@ -3,9 +3,10 @@ import { isCheckpoint } from "../chain/epoch.ts";
 import { EXTRA_SEAL, EXTRA_VANITY, validatorsFromExtra } from "../chain/header.ts";
 import { publicClientFor } from "../client/clients.ts";
 import type { Genesis } from "../genesis/index.ts";
-import { type Network, runningNodes } from "../network/network.ts";
+import { type Network, type NetworkNode, runningNodes } from "../network/network.ts";
 import { expectedReward } from "../oracle/rewards.ts";
 import { CHECKPOINT_OUT_OF_TURN_WAIT_SECONDS } from "../oracle/turn.ts";
+import { atlasBurnedFees } from "../oracle/vrc25.ts";
 import { rpc } from "../rpc.ts";
 
 /** Longest one-hop out-of-turn wait in the PoSV miner (at checkpoints). */
@@ -40,9 +41,13 @@ export function saigonFundAt(genesis: Genesis, n: number): bigint {
  * - agreement: every node has the same block hash and state root at every height all have reached
  *   (minus a few confirmations);
  * - liveness: the head advances at least once every period × validators + the out-of-turn wait;
- * - supply: total balance changes only by the oracle's reward at rewarded checkpoints and by Saigon
- *   fund events;
+ * - supply: total balance changes only by the oracle's reward at rewarded checkpoints, by Saigon
+ *   fund events, and by the unused gas burned between Atlas and AtlasRefresh;
  * - checkpoint shape: checkpoints list validators in extraData, other blocks carry vanity + seal only.
+ *
+ * Nodes excluded with exclude() are left out of every check until include(); the scenario re-checks them
+ * itself (for example a partitioned node, which disagrees on purpose). While the archive node is stopped
+ * or excluded, only liveness is checked: the supply check reads its state.
  *
  * A block is judged only after all of its data was fetched, so a transient RPC error retries the
  * block instead of producing false or duplicate violations.
@@ -62,6 +67,7 @@ export class InvariantMonitor {
   private supplyAtChecked?: bigint;
   private readonly archive: PublicClient;
   private readonly livenessLimitMs: number;
+  private readonly excluded = new Set<NetworkNode>();
 
   constructor(private readonly network: Network) {
     this.archive = publicClientFor(network.archiveNode, network.profile.chainId);
@@ -93,6 +99,20 @@ export class InvariantMonitor {
     await this.loop;
   }
 
+  /** Leave `node` out of every check until include(node). */
+  exclude(node: NetworkNode): void {
+    this.excluded.add(node);
+  }
+
+  /** Check `node` again from the next block checked on; blocks already checked are not revisited. */
+  include(node: NetworkNode): void {
+    this.excluded.delete(node);
+  }
+
+  private monitored(): NetworkNode[] {
+    return runningNodes(this.network).filter((n) => !this.excluded.has(n));
+  }
+
   /** Throw if any invariant was violated so far. */
   assertClean(): void {
     if (this.violations.length > 0) {
@@ -106,7 +126,7 @@ export class InvariantMonitor {
   }
 
   private async tick(): Promise<void> {
-    const heads = await Promise.all(runningNodes(this.network).map(async (n) => Number(await rpc<Hex>(n.rpcUrl, "eth_blockNumber"))));
+    const heads = await Promise.all(this.monitored().map(async (n) => Number(await rpc<Hex>(n.rpcUrl, "eth_blockNumber"))));
     const max = Math.max(...heads);
     if (max > this.maxHead) {
       this.maxHead = max;
@@ -116,17 +136,20 @@ export class InvariantMonitor {
       this.stalled = true;
       this.violation(`liveness: head stuck at ${this.maxHead} for more than ${this.livenessLimitMs}ms`);
     }
+    // The supply check reads the archive node's state; without it only liveness is checked.
+    if (this.network.archiveNode.stopped || this.excluded.has(this.network.archiveNode)) return;
     const confirmed = Math.min(...heads) - CONFIRMATIONS;
     for (let n = this.checkedUpTo + 1; n <= confirmed; n++) await this.checkBlock(n);
   }
 
   /** Fetch everything about block n first, then judge it; throws (and leaves n unchecked) on fetch errors. */
   private async checkBlock(n: number): Promise<void> {
-    const nodes = runningNodes(this.network);
+    const nodes = this.monitored();
     const blocks = await Promise.all(nodes.map((node) => rpc<BlockSummary>(node.rpcUrl, "eth_getBlockByNumber", [numberToHex(n), false])));
     const prevSupply = this.supplyAtChecked ?? (await this.totalSupply(n - 1));
     const supply = await this.totalSupply(n);
     const reward = await expectedReward(this.archive, this.network.genesis, n);
+    const burned = await atlasBurnedFees(this.archive, this.network.genesis, n);
 
     const ref = blocks[0]!;
     blocks.forEach((b, i) => {
@@ -147,7 +170,7 @@ export class InvariantMonitor {
     }
 
     const rewarded = reward ? [...reward.stakeholders.values()].reduce((a, b) => a + b, 0n) : 0n;
-    const expected = rewarded + saigonFundAt(this.network.genesis, n);
+    const expected = rewarded + saigonFundAt(this.network.genesis, n) - burned;
     if (supply - prevSupply !== expected) {
       this.violation(`supply: block ${n} changed total balance by ${supply - prevSupply}, expected ${expected}`);
     }

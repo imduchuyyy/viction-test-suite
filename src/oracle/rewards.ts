@@ -3,6 +3,7 @@ import { rewardWindow } from "../chain/epoch.ts";
 import { validatorsFromExtra } from "../chain/header.ts";
 import { validatorAbi } from "../contracts/index.ts";
 import type { Genesis } from "../genesis/index.ts";
+import { forkActive } from "./gas.ts";
 import { collectSignatures } from "./signatures.ts";
 
 /**
@@ -22,6 +23,14 @@ export interface ExpectedReward {
   rewards: Map<Address, Map<Address, bigint>>;
   /** stakeholder -> total amount credited at the checkpoint */
   stakeholders: Map<Address, bigint>;
+}
+
+/**
+ * Whether the signatures of block `n` count towards the reward: every block before TIP2019, from then on only
+ * blocks with `n % signInterval == 0` (reward.go CalcRewardsForValidators).
+ */
+export function countsForReward(n: number, signInterval: number, tip2019Block: unknown): boolean {
+  return n % signInterval === 0 || !forkActive(tip2019Block, n);
 }
 
 /** Default reward schedule: full, then halved after 2 years, quartered after 5, none after 8. */
@@ -57,17 +66,15 @@ export function totalRewardAt(genesis: Genesis, checkpoint: number): bigint {
  * (eth/backend_viction.go PosvGetEpochRewards). `client` must serve historical state for the window
  * (an archive node).
  *
- * Only the TIP2019 rules are modelled (sign blocks every `validatorSignInterval`, each voter counted
- * once); a window before TIP2019 throws instead of returning a wrong expectation.
+ * Before TIP2019 every block of the window counts, not only every `validatorSignInterval`-th, and a voter
+ * listed more than once adds its cap to the voters' total once per entry; from TIP2019 (at the checkpoint)
+ * each voter counts once (reward.go CalcRewardsForValidators and CalcRewardsForStakeholders).
  */
 export async function expectedReward(client: PublicClient, genesis: Genesis, checkpoint: number): Promise<ExpectedReward | undefined> {
   const { posv, viction } = genesis.config;
   const window = rewardWindow(checkpoint, posv.epoch);
   if (!window) return undefined;
   const tip2019 = genesis.config.tip2019Block;
-  if (typeof tip2019 !== "number" || tip2019 > window.rewardedFrom) {
-    throw new Error(`reward oracle only models TIP2019 rules; TIP2019 block ${tip2019} is after block ${window.rewardedFrom}`);
-  }
   const blockSigner = getAddress(viction.validatorBlockSignContract);
   const signInterval = viction.validatorSignInterval;
 
@@ -79,7 +86,7 @@ export async function expectedReward(client: PublicClient, genesis: Genesis, che
   const signers = new Map<Address, { sign: number; reward: bigint }>();
   let signCountTotal = 0;
   for (let n = window.rewardedFrom; n <= window.rewardedTo; n++) {
-    if (n % signInterval !== 0) continue;
+    if (!countsForReward(n, signInterval, tip2019)) continue;
     const signed = new Set(signersByHash.get(blockHashes.get(n)!) ?? []);
     for (const v of validators) {
       if (!signed.has(v)) continue;
@@ -112,11 +119,14 @@ export async function expectedReward(client: PublicClient, genesis: Genesis, che
     if (voters.length > 0) {
       const voterTotal = (entry.reward * BigInt(viction.rewardVoterPercent)) / 100n;
       const caps = new Map<Address, bigint>();
+      let totalCap = 0n;
+      const dedupe = forkActive(tip2019, checkpoint);
       for (const voter of voters) {
-        if (caps.has(voter)) continue; // TIP2019: each voter counted once
-        caps.set(voter, await read<bigint>("getVoterCap", [validator, voter]));
+        if (caps.has(voter) && dedupe) continue; // TIP2019: each voter counted once
+        const cap = await read<bigint>("getVoterCap", [validator, voter]);
+        caps.set(voter, cap);
+        totalCap += cap;
       }
-      const totalCap = [...caps.values()].reduce((a, b) => a + b, 0n);
       if (totalCap > 0n) {
         for (const [voter, cap] of caps) if (cap > 0n) credit(nested, voter, (voterTotal * cap) / totalCap);
       }
