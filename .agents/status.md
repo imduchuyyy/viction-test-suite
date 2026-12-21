@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-14 (Milestone 5 implemented). `.run/bin/` holds a clean build of upstream `posv-v1.10.7` at `7ac322f`
+Last updated: 2026-12-18 (CON-2 `turnOf` oracle bug fixed; one full pass of every tier on `7ac322f`). `.run/bin/` holds a clean build of upstream `posv-v1.10.7` at `7ac322f`
 (`BUILD_INFO`: commit `7ac322ff787cf7afb3e84712d53edefbde558fee`, `dirty: false`, built with
 `VIC_GETH_PATH=../vic-geth-upstream`). It includes PRs #142, #143, #146-#152; PR #152 fixed blocker 1. All
 2026-12-14 results below are on this build unless a row says otherwise. Older sections below record
@@ -12,8 +12,10 @@ Milestones 3 and 4 are written: every scenario in them has a test, one or more r
 can-fail check. Milestone 5 is written: CON-6, CON-7, CON-11, EXE-4, EXE-5 and RPC-5 each pass at least one
 run on `7ac322f` and have a can-fail check (see [Milestone 5 Results](#milestone-5-results-on-7ac322f)). On `7ac322f` every written scenario passes at least once except those blocked by vic-geth
 bugs: CON-5 (blocker 5), DAT-1 and DAT-4 (blocker 3), DAT-3 (bug D), RPC-1 (bugs A, B), RPC-4 (sign
-tracing; passes on PR #193). EXE-1 fails now and then on bug G. The 5-in-a-row round has not been run on
-`7ac322f` for any tier; it is planned once Milestone 5 is written. See
+tracing; passes on PR #193). EXE-1 fails now and then on bug G. The final 5-in-a-row round on `7ac322f`
+(2026-12-15): smoke and execution pass 5 of 5; consensus, data and rpc fail, on known blockers and bugs, a
+test-oracle bug in `turnOf` (CON-2, fixed 2026-12-18) and two failures not yet diagnosed (CON-1 once, CON-8 once). See
+[Final Round](#final-round-on-7ac322f-2026-12-15). See
 [2026-12-14 Results](#2026-12-14-results-on-7ac322f) and [Current Blockers](#current-blockers).
 
 ## Milestones ([SPEC §10](../spec/README.md#10-milestones))
@@ -122,6 +124,62 @@ traffic end comes from `prometheusBlock`).
 
 Observed, not asserted: a validator penalized at checkpoint C still seals block C when in turn, but no one can
 attest it (C's attestor comes from C's new list), which costs an out-of-turn wait at every such checkpoint.
+
+## Final Round on `7ac322f` (2026-12-15)
+
+One round, every tier 5 times in a row, no retries, one network at a time, on AC power with the lid open
+until about 17:17. Summary: `.run/final-m5b-summary.txt`; outputs `.run/final-m5b-<tier>-<n>.out`. The
+script marks a run `SLEPT` when the power log shows a system sleep during it. An earlier attempt
+(`.run/final-m5-*`, 2026-12-14) is void: the Mac slept on battery with the lid closed from 17:38.
+
+| Tier | Result | Failures |
+|---|---|---|
+| smoke | 5 of 5 | none |
+| consensus | 0 of 5 | CON-5 5/5 (blocker 5); CON-2 5/5 (test-oracle bug below); blocker 2 4 times (CON-6 A run 1, CON-7 planted runs 2 and 3, CON-12 run 2, CON-1 run 5); CON-1 run 4 and CON-8 run 4 not yet diagnosed (below) |
+| execution | 5 of 5 | none |
+| data | 0 of 5 | runs 1 and 4: only DAT-1, DAT-4 (blocker 3) and DAT-3 (bug D: `invalid block 95: extra-data too long: 97 > 32`). Runs 2, 3, 5 are `SLEPT` (lid closed on battery from 17:17) and say nothing about vic-geth; run 2 left its geth running, which run 3's start killed |
+| rpc | 0 of 5 | RPC-1 5/5 (bugs A, B), RPC-4 5/5 (sign tracing, PR #193); RPC-2, RPC-3, RPC-5 pass 5/5 |
+
+Milestone 5 scenarios in this round: CON-11, EXE-4, EXE-5, RPC-5 pass 5 of 5; CON-6 4 of 5 and CON-7 planted
+3 of 5, every failure blocker 2 (the chain never left block 0; validator-0 began block 1 0.4-0.45 s after
+P2P start and never sealed it: `run-2026-12-15T03-40-41-227Z`, `run-2026-12-15T04-40-35-184Z`,
+`run-2026-12-15T05-52-05-315Z`); CON-6 B and CON-7 windows pass 5 of 5.
+
+**CON-2 test-oracle bug (5/5).** `turnOf` (`src/oracle/turn.ts`) throws "0x90F7… is not among the
+validators" when the validator removed at checkpoint 30 created block 30. vic-geth's `IsMyTurn`
+(`consensus/posv/posv_extend.go:173`) uses `common.IndexOf`, which gives -1 for a parent creator not in the
+list. Not a vic-geth bug. Fixed 2026-12-18: `turnOf` and `expectedTurn` take -1 for a parent creator not in
+the list, so the first validator is in turn (an unknown block creator still throws); unit test in
+`tests/unit/turn.test.ts` failed before the fix. CON-2 then passed 3 of 3 runs (`.run/con2-turnfix-{1,2,3}.out`,
+`run-2026-12-18T02-43-48-496Z`, `run-2026-12-18T02-46-04-803Z`, `run-2026-12-18T02-47-52-111Z`); in each, the
+removed validator-2 built block 30 and validator-1, first in the new list, built block 31 in turn. The
+consensus tier has not been rerun.
+
+**CON-1 run 4, not yet diagnosed** (`run-2026-12-15T07-37-09-439Z`): "block 2: 10s after its parent,
+expected 2..7s". validator-1 peered with validator-0 at 14:37:12.406; validator-0 sealed block 1 at about
+14:37:12.80 (validator-2 imported it at 12.804); validator-1 got block 1 only at 14:37:22.409, by
+"Block synchronisation started" (the 10 s sync cycle), not by propagation, and built block 2 at once.
+
+**CON-8 run 4, not yet diagnosed** (`run-2026-12-15T07-41-59-123Z`): the chain stopped at block 4 with
+validator-2 stopped by the test at 14:42:06. validator-1 imported block 4 (by validator-0) and logged
+"Commit new mining work number=5" at 14:42:08.004, then nothing until shutdown at 14:43:49. validator-0
+waited out of turn and at 14:42:30.018 logged "Signed recently, must wait for others ... number=5
+recentBlock=4 recentsLimit=2 signers=3". Possibly block 5 needed the stopped validator-2 as attestor; not
+checked.
+
+## Full Pass on `7ac322f` (2026-12-18)
+
+One pass of every tier, no retries, one network at a time, under `caffeinate -i`, 09:51-11:42; the power
+log shows no sleep. Summary: `.run/full-1218-summary.txt`; outputs `.run/full-1218-<tier>.out`. Typecheck clean.
+
+| Tier | Result | Failures |
+|---|---|---|
+| unit | 106 pass | none |
+| smoke | 7 pass | none |
+| consensus | 32 pass, 1 fail | CON-5 "keeps signing" (blocker 5: `comebackSigners` lacks the penalized validator). CON-2 passes after the oracle fix; blocker 2 did not occur in this pass |
+| execution | 25 pass | none |
+| data | 7 pass, 3 fail | DAT-3 (bug D: `invalid block 95: extra-data too long: 97 > 32`); DAT-1 and DAT-4 (blocker 3: "Waiting for gap block") |
+| rpc | 8 pass, 2 fail | RPC-1 (bug A: equal-cap candidates reversed at 0 and 60; bug B: `posv_getSigner("latest")` "header is nil"; bug C logged); RPC-4 (native sign transactions traced through the EVM, PR #193) |
 
 ## Current Blockers
 
@@ -614,8 +672,9 @@ the first self-paired block after the first epoch; their heights were not checke
 
 ## Next Steps
 
-1. Final round on one fixed build: every tier 5 in a row, no retries.
-2. The team: fix blockers 2, 3, 5 and bugs A-G; merge PR #193. Then rerun DAT-1, DAT-3, DAT-4, RPC-1,
+1. Rerun the consensus tier 5 in a row (about 6 h, on power, lid open); the CON-2 `turnOf` oracle bug is fixed.
+2. Diagnose CON-1 run 4 and CON-8 run 4 from their logs.
+3. The team: fix blockers 2, 3, 5 and bugs A-G; merge PR #193. Then rerun DAT-1, DAT-3, DAT-4, RPC-1,
    RPC-4 and their can-fail checks.
 
 ## Open Questions
