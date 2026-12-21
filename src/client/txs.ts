@@ -51,3 +51,45 @@ export async function inPool(node: NetworkNode, hash: Hex): Promise<boolean> {
   const content = await poolContent(node);
   return [content.pending, content.queued].some((byAccount) => Object.values(byAccount).some((byNonce) => Object.values(byNonce).some((tx) => tx.hash === hash)));
 }
+
+/**
+ * Sign a protected (EIP-155) legacy transaction from `from` and send it to `node`. The nonce defaults
+ * to `from`'s pending nonce on `node`.
+ */
+export async function sendLegacy(
+  node: NetworkNode,
+  chainId: number,
+  from: KeyedAccount,
+  tx: { to?: Address; value?: bigint; data?: Hex; gas: bigint; gasPrice: bigint; nonce?: number },
+): Promise<Hex> {
+  const nonce = tx.nonce ?? (await nonceAt(node, from.address, "pending"));
+  const raw = await signTx(from, { type: "legacy", chainId, nonce, gasPrice: tx.gasPrice, gas: tx.gas, to: tx.to, value: tx.value, data: tx.data });
+  return sendRaw(node, raw);
+}
+
+/**
+ * Send a zero-price special transaction from validator `from` to `node`, at `from`'s pending nonce on `node`,
+ * and return its hash and nonce. When the node's own special transaction takes that nonce first (`duplicate
+ * special transaction` or `nonce too low`), read the nonce again and resend, at most `attempts` times.
+ */
+export async function sendSpecialAtPendingNonce(
+  node: NetworkNode,
+  chainId: number,
+  from: KeyedAccount,
+  tx: { to: Address; data: Hex; gas: bigint },
+  attempts = 5,
+): Promise<{ hash: Hex; nonce: number }> {
+  let lastError: unknown;
+  for (let i = 0; i < attempts; i++) {
+    const nonce = await nonceAt(node, from.address, "pending");
+    try {
+      const raw = await signTx(from, { type: "legacy", chainId, nonce, gasPrice: 0n, gas: tx.gas, to: tx.to, value: 0n, data: tx.data });
+      return { hash: await sendRaw(node, raw), nonce };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!/duplicate special transaction|nonce too low/.test(message)) throw err;
+      lastError = err;
+    }
+  }
+  throw new Error(`special transaction from ${from.address} not accepted after ${attempts} attempts: ${lastError instanceof Error ? lastError.message : lastError}`);
+}

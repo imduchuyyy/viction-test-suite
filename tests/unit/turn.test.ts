@@ -37,6 +37,14 @@ test("turnOf reports the turn of an actual creator, in turn or not", () => {
   expect(turnOf(validators, b, 5, a, epoch, period)).toEqual({ creator: a, hops: 1, difficulty: 2, waitSeconds: 10 });
 });
 
+test("a parent created by a validator no longer in the list puts the first validator in turn", () => {
+  // As IsMyTurn: common.IndexOf gives -1 for a parent creator removed at the checkpoint.
+  const removed: Address = "0x000000000000000000000000000000000000000D";
+  expect(turnOf(validators, removed, 30, a, epoch, period)).toEqual({ creator: a, hops: 0, difficulty: 3, waitSeconds: 2 });
+  expect(turnOf(validators, removed, 30, c, epoch, period)).toEqual({ creator: c, hops: 2, difficulty: 1, waitSeconds: 20 });
+  expect(expectedTurn(validators, removed, 30, new Set([b, c]), epoch, period)).toEqual({ creator: b, hops: 1, difficulty: 2, waitSeconds: 10 });
+});
+
 test("unknown creators and an empty running set are errors", () => {
   expect(() => turnOf(validators, a, 5, "0x000000000000000000000000000000000000000D", epoch, period)).toThrow();
   expect(() => expectedTurn(validators, a, 5, new Set(), epoch, period)).toThrow();

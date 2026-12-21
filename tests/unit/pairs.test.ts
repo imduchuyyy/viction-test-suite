@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Address } from "viem";
-import { expectedPairs } from "../../src/oracle/pairs.ts";
+import { expectedPairs, pairOffset } from "../../src/oracle/pairs.ts";
 
 const a: Address = "0x000000000000000000000000000000000000000A";
 const b: Address = "0x000000000000000000000000000000000000000B";
@@ -17,4 +17,11 @@ test("pairs rotate by an offset every `validators` blocks within the epoch", () 
 
 test("fewer attestor indices than validators is an error", () => {
   expect(() => expectedPairs([a, b], [0], 31, 30)).toThrow();
+});
+
+test("before TIPRandomize the offset is 0 at every block", () => {
+  const at = (n: number) => Object.fromEntries(expectedPairs([a, b, c], [1, 2, 0], n, 30, false));
+  for (const n of [31, 33, 36, 39]) expect(at(n)).toEqual({ [a]: b, [b]: c, [c]: a });
+  expect(pairOffset(36, 30, 3, false)).toBe(0);
+  expect(pairOffset(36, 30, 3, true)).toBe(2);
 });

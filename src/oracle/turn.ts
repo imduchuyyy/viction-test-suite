@@ -20,7 +20,8 @@ export interface Turn {
 
 /**
  * Turn of `creator` for the block after `parent` (by `parentCreator`; undefined for the genesis),
- * with the validators of the parent's checkpoint. Mirrors IsMyTurn and calcDifficulty in
+ * with the validators of the parent's checkpoint. A parent creator not among them (removed at that
+ * checkpoint) counts as index -1, so the first validator is in turn. Mirrors IsMyTurn and calcDifficulty in
  * consensus/posv/posv_extend.go, and the wait in preCommitNewWorkForPosv in miner/worker_posv.go.
  */
 export function turnOf(
@@ -32,7 +33,7 @@ export function turnOf(
   period: number,
 ): Turn {
   const n = validators.length;
-  const p = parent > 0 ? indexOf(validators, parentCreator!) : -1;
+  const p = parentIndex(validators, parentCreator, parent);
   const i = indexOf(validators, creator);
   const distance = i > p ? i - p : n + i - p;
   const hops = distance - 1;
@@ -54,12 +55,17 @@ export function expectedTurn(
   period: number,
 ): Turn {
   const n = validators.length;
-  const p = parent > 0 ? indexOf(validators, parentCreator!) : -1;
+  const p = parentIndex(validators, parentCreator, parent);
   for (let hops = 0; hops < n; hops++) {
     const candidate = validators[(p + 1 + hops) % n]!;
     if (running.has(candidate)) return turnOf(validators, parentCreator, parent, candidate, epoch, period);
   }
   throw new Error(`no running validator among ${validators.join(", ")}`);
+}
+
+/** Index of the parent's creator, -1 for the genesis or a creator not in the list, as common.IndexOf in IsMyTurn. */
+function parentIndex(validators: Address[], parentCreator: Address | undefined, parent: number): number {
+  return parent > 0 ? validators.indexOf(parentCreator!) : -1;
 }
 
 function indexOf(validators: Address[], address: Address): number {

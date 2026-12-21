@@ -56,3 +56,21 @@ export function rewardWindow(checkpoint: number, epoch: number): RewardWindow | 
     scanTo: checkpoint - 1,
   };
 }
+
+/**
+ * Whether block `number` is in the randomize commit phase, when validators send setSecret: its position
+ * in the epoch is in [commitNth, revealNth) and not 0. Mirrors VictionConfig.IsRandomizerCommitPhase.
+ */
+export function isRandomizeCommitPhase(number: number, epoch: number, commitNth: number, revealNth: number): boolean {
+  const b = number % epoch;
+  return b > 0 && b >= commitNth && b < revealNth;
+}
+
+/**
+ * Whether block `number` is in the randomize reveal phase, when validators send setOpening: its position
+ * in the epoch is in [revealNth, finaleNth] and not 0. Mirrors VictionConfig.IsRandomizerOpeningPhase.
+ */
+export function isRandomizeRevealPhase(number: number, epoch: number, revealNth: number, finaleNth: number): boolean {
+  const b = number % epoch;
+  return b > 0 && b >= revealNth && b <= finaleNth;
+}

@@ -19,6 +19,7 @@ export const loadValidatorArtifact = () => loadArtifact("validator", "Validator"
 export const loadBlockSignerArtifact = () => loadArtifact("blocksigner", "BlockSigner");
 export const loadRandomizeArtifact = () => loadArtifact("randomize", "Randomize");
 export const loadZeroGasArtifact = () => loadArtifact("zerogas", "ZeroGas");
+export const loadFungibleTokenArtifact = () => loadArtifact("token", "FungibleToken");
 
 /**
  * VRC25 registry (vic-geth's ZeroGas contract): issuers register tokens and fund their capacity.
@@ -26,6 +27,8 @@ export const loadZeroGasArtifact = () => loadArtifact("zerogas", "ZeroGas");
  */
 export const zeroGasAbi = [
   { type: "function", name: "apply", stateMutability: "payable", inputs: [{ name: "token", type: "address" }], outputs: [] },
+  { type: "function", name: "charge", stateMutability: "payable", inputs: [{ name: "token", type: "address" }], outputs: [] },
+  { type: "function", name: "tokens", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "address[]" }] },
   { type: "function", name: "getTokenCapacity", stateMutability: "view", inputs: [{ name: "token", type: "address" }], outputs: [{ name: "", type: "uint256" }] },
   { type: "function", name: "minCap", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "uint256" }] },
 ] as const;
@@ -34,6 +37,19 @@ export const zeroGasAbi = [
 export const vrc25FixtureAbi = parseAbi([
   "function issuer() view returns (address)",
   "function transfer(address to, uint256 value) returns (bool)",
+]);
+
+/** A working VRC25 token (vic-geth's FungibleToken): the calls scenarios send and the events they check. */
+export const fungibleTokenAbi = parseAbi([
+  "function transfer(address to, uint256 value) returns (bool)",
+  "function approve(address spender, uint256 value) returns (bool)",
+  "function transferFrom(address from, address to, uint256 value) returns (bool)",
+  "function balanceOf(address owner) view returns (uint256)",
+  "function issuer() view returns (address)",
+  "function minFee() view returns (uint256)",
+  "event Transfer(address indexed from, address indexed to, uint256 value)",
+  "event Approval(address indexed owner, address indexed spender, uint256 value)",
+  "event Fee(address indexed from, address indexed to, address indexed issuer, uint256 value)",
 ]);
 
 /**
@@ -56,8 +72,13 @@ export const validatorAbi = parseAbi([
   "function getVoterCap(address _candidate, address _voter) view returns (uint256)",
 ]);
 
-/** Randomize contract view: a validator's committed secrets. */
-export const randomizeAbi = parseAbi(["function getSecret(address _validator) view returns (bytes32[])"]);
+/** Randomize contract: the calls validators send, and the views of a validator's secrets and opening. */
+export const randomizeAbi = parseAbi([
+  "function setSecret(bytes32[] _secret)",
+  "function setOpening(bytes32 _opening)",
+  "function getSecret(address _validator) view returns (bytes32[])",
+  "function getOpening(address _validator) view returns (bytes32)",
+]);
 
 /** Block signer contract: the `sign` call validators send, and its views. */
 export const blockSignerAbi = parseAbi([

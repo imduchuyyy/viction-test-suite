@@ -1,9 +1,10 @@
 /** Minimal JSON-RPC call over HTTP, for methods viem doesn't model (admin_*, posv_*, debug_*). */
-export async function rpc<T>(url: string, method: string, params: unknown[] = []): Promise<T> {
+export async function rpc<T>(url: string, method: string, params: unknown[] = [], opts: { timeoutMs?: number } = {}): Promise<T> {
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: opts.timeoutMs === undefined ? undefined : AbortSignal.timeout(opts.timeoutMs),
   });
   if (!res.ok) throw new RpcError(method, `HTTP ${res.status}`);
   const body = parseJsonKeepingBigInts(await res.text()) as { result?: T; error?: { code: number; message: string } };

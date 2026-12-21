@@ -43,6 +43,15 @@ export function deriveAccounts(validatorCount: number, standbyCount = 0): Accoun
   };
 }
 
+/**
+ * The account of private key keccak256(`label`): a fixed key outside the mnemonic, for an account a scenario
+ * needs without VIC (EXE-2, EXE-4, EXE-5).
+ */
+export function labelAccount(label: string): KeyedAccount {
+  const privateKey = keccak256(stringToHex(label));
+  return { address: privateKeyToAccount(privateKey).address, privateKey };
+}
+
 export interface NodeKey {
   /** devp2p private key, for --nodekeyhex (without 0x). */
   keyHex: string;
