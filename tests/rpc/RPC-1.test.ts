@@ -13,7 +13,7 @@ import { FinalityOracle, signedBlockOf } from "../../src/oracle/finality.ts";
 import { expectedPairs, pairOffset } from "../../src/oracle/pairs.ts";
 import { expectedReward } from "../../src/oracle/rewards.ts";
 import { expectedBlockSigners } from "../../src/oracle/signers.ts";
-import { expectedNextValidators } from "../../src/oracle/validators.ts";
+import { rankNextValidators, rankingMismatch } from "../../src/oracle/validators.ts";
 import { RpcError, rpc } from "../../src/rpc.ts";
 
 setDefaultTimeout(15 * 60_000);
@@ -270,16 +270,20 @@ describe("rpc", () => {
     // Criteria 7-9: on the full node and on the archive node, which serves the historical state.
     for (const at of [url, network.archiveNode.rpcUrl]) {
       const node = at === url ? "full" : "archive";
-      // Criterion 7: getValidators, from validator-contract state ranked by cap.
+      // Criterion 7: getValidators, from validator-contract state ranked by cap; order among equal caps
+      // is not asserted (decided behaviour: vic-geth and legacy reorder ties, and the election depends on it).
       for (const n of [0, 2 * epoch]) {
-        const want = await expectedNextValidators(archive, network.genesis, n);
+        const ranking = await rankNextValidators(archive, network.genesis, n);
+        const want = ranking.map((r) => r.candidate);
         for (const form of [numberToHex(n), String(n), n]) {
           const got = (await call<string[]>("posv_getValidators", [form], at)).map(addr);
-          if (canon(got) !== canon(want)) fail(`${node} posv_getValidators(${JSON.stringify(form)}): ${canon(got)}, oracle ${canon(want)}`);
+          const mismatch = rankingMismatch(got, ranking);
+          if (mismatch) fail(`${node} posv_getValidators(${JSON.stringify(form)}): ${mismatch}; got ${canon(got)}, oracle ${canon(want)}`);
         }
         const dbg = await call<{ number: number; sortType: string; validatorLimit: number; validators: { address: string }[] }>("posvdebug_getValidators", [numberToHex(n)], at);
-        if (dbg.number !== n || dbg.sortType !== "stable" || dbg.validatorLimit !== Number(viction.validatorMaxCount) || canon(dbg.validators.map((v) => addr(v.address))) !== canon(want)) {
-          fail(`${node} posvdebug_getValidators ${n}: ${canon(dbg)}`);
+        const dbgMismatch = rankingMismatch(dbg.validators.map((v) => addr(v.address)), ranking);
+        if (dbg.number !== n || dbg.sortType !== "stable" || dbg.validatorLimit !== Number(viction.validatorMaxCount) || dbgMismatch) {
+          fail(`${node} posvdebug_getValidators ${n}: ${dbgMismatch ?? ""} ${canon(dbg)}`);
         }
       }
       const latestValidators = (await call<string[]>("posv_getValidators", ["latest"], at)).map(addr);

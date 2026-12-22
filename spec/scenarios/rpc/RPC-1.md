@@ -47,8 +47,9 @@ checkpoint is required, a future epoch, an unknown hash, and malformed params.
    `rewards` and `signers`.
 6. `getValidatorPairs*` and debug at 45, 60 (a checkpoint, using its own new list), and 75: equal
    `expectedPairs`; debug `checkpointNumber` and `offset` equal the oracle's.
-7. `getValidators` and `posvdebug_getValidators` at 0, 60, latest: the genesis candidates ordered by cap;
-   debug `sortType` is `stable` (Atlas at 0) and `validatorLimit` is `validatorMaxCount`.
+7. `getValidators` and `posvdebug_getValidators` at 0, 60, latest: the genesis candidates ordered by cap
+   (highest first; order among equal caps not asserted, see Decided behaviour); debug `sortType` is `stable`
+   (Atlas at 0) and `validatorLimit` is `validatorMaxCount`.
 8. `getCandidates` for epochs 2, 3, and latest: every genesis candidate with status `MASTERNODE` and
    capacity `candidateCap`; `epoch` echoes the input (for latest, the epoch of the head).
 9. `getOwnerByCoinbase` for every validator at 60: the owner; for a test account: the zero address.
@@ -79,19 +80,23 @@ for method errors.
 After the error cases, every node still answers `eth_blockNumber` and the chain keeps advancing (none of
 the inputs crashes a node).
 
-## Decided behaviour (agreed with the user on 2026-12-14)
+## Decided behaviour (agreed with the user on 2026-12-14; updated 2026-12-21)
 
-- `posv_getSigner` with no argument or `null` returns `method handler crashed` (nil-pointer dereference in
-  `GetSigner`, `consensus/posv/api.go:126`; the RPC layer recovers, the node survives). Upstream clique
-  has the same code. Decided: assert the node survives and record it as a vic-geth bug; do not assert the message.
-- `posv_getSigner("latest")` returns `header is nil` instead of the head's creator (`latest` is decoded
-  as number −1 and looked up as `uint64(-1)`), while `posv_getSigners("latest")` returns the head.
-  Decided: assert the head's creator (expected behaviour); the test fails until vic-geth fixes it.
+- `posv_getSigner` with no argument or `null` returned `method handler crashed` on `7ac322f` (nil-pointer
+  dereference in `GetSigner`, `consensus/posv/api.go:126`; the RPC layer recovers, the node survives). Upstream
+  clique has the same code. Decided: assert the node survives and record it as a vic-geth bug; do not assert
+  the message. Fixed by vic-geth PR #203 (`43bd785`): both return the head's creator.
+- `posv_getSigner("latest")` returned `header is nil` on `7ac322f` instead of the head's creator (`latest` is
+  decoded as number −1 and looked up as `uint64(-1)`), while `posv_getSigners("latest")` returns the head.
+  Decided: assert the head's creator (expected behaviour). Fixed by vic-geth PR #203 (`43bd785`).
 - `posv_getValidators` / `posvdebug_getValidators` (sort type `stable`) reverse candidates with equal caps:
-  `internal/victionapi/validator.go:92` and `eth/api_posv.go:500` call `sort.SliceStable` with a `>=`
-  comparator, which is not a strict ordering, so ties swap. On a tie at the `validatorMaxCount` cut this
-  decides who is elected. Decided: keep the oracle (ties keep contract order) and record it as a vic-geth
-  bug; the test fails until vic-geth fixes it.
+  `internal/victionapi/validator.go:92` and `eth/api_posv.go:157, 502` call `sort.SliceStable` with a `>=`
+  comparator, which is not a strict ordering, so ties swap. The election uses the same function
+  (`consensus/posv/verifier.go:350` → `PosvGetValidators`), and legacy `victionchain` v2.5.0 sorts the
+  same way (`core/blockchain.go:2583-2589`), so changing it would fork vic-geth from the existing chain.
+  Decided 2026-12-21 (replaces the 2026-12-14 decision to expect contract order for ties): not a vic-geth
+  bug; criterion 7 checks the candidate set and the cap order and does not assert the order among equal
+  caps (`rankingMismatch`, `src/oracle/validators.ts`).
 - `getCandidates("latest")` at a head exactly on a checkpoint uses that checkpoint, while the explicit
   epoch uses the checkpoint before it. Decided: not asserted (the head is rarely exactly on a checkpoint,
   so it would be timing-dependent).

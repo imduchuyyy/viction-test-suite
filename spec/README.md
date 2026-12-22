@@ -205,7 +205,7 @@ that the method agrees with itself.
 | [CON-2](scenarios/consensus/CON-2.md) | New candidate joins the validator set | 2 | Written; passed 1 run on vic-geth `7ac322f`; final round 2026-12-15: 0 of 5 on a test-oracle bug (`turnOf` threw when the removed validator created the checkpoint); fixed 2026-12-18, then passed 3 of 3 runs; 5 in a row not run yet |
 | [CON-3](scenarios/consensus/CON-3.md) | Unvote, resign, and withdraw | 2 | Written; passed 1 run on vic-geth `7ac322f`; 5 in a row not run yet |
 | [CON-4](scenarios/consensus/CON-4.md) | Penalty | 2 | Written; passed 1 run on vic-geth `7ac322f` (blocker 1 fixed by PR #152); 5 in a row not run yet |
-| [CON-5](scenarios/consensus/CON-5.md) | Comeback | 2 | Written; fails "keeps signing" on vic-geth `7ac322f`: a penalized validator's sign transactions are never mined (blocker 5, `.agents/status.md`) |
+| [CON-5](scenarios/consensus/CON-5.md) | Comeback | 2 | Written; fails "keeps signing" on vic-geth `7ac322f`: a penalized validator's sign transactions are never mined (blocker 5, `.agents/status.md`); both cases passed 1 run on vic-geth `e30b8a2` (PR #153); 5 in a row not run yet |
 | [CON-6](scenarios/consensus/CON-6.md) | TIPSigning penalty | 5 | Written; passed 1 run (both cases) on vic-geth `7ac322f`; can-fail check done (Default rule counting the wrong blocks); final round 2026-12-15: 4 of 5 (run 1: blocker 2, case A never left block 0) |
 | [CON-7](scenarios/consensus/CON-7.md) | Randomize | 5 | Written; passed 1 run of each case on vic-geth `7ac322f` (the planted case after a fix to the test's validator order; both again after the review fixes); can-fail check done (shuffle seed + 1); final round 2026-12-15: windows 5 of 5, planted 3 of 5 (runs 2, 3: blocker 2) |
 | [CON-8](scenarios/consensus/CON-8.md) | Finality | 2 | Passing: 5 in a row on vic-geth `3d79a29`, 1 run on vic-geth `7ac322f`; can-fail check not confirmed |
@@ -222,15 +222,15 @@ that the method agrees with itself.
 | [EXE-6](scenarios/execution/EXE-6.md) | Reward split with voters | 3 | Written; passed 1 run on vic-geth `7ac322f`; can-fail check done |
 | [EXE-7](scenarios/execution/EXE-7.md) | Special transactions are mined by any validator | 3 | Written; passed 1 run on vic-geth `7ac322f` (PRs #149 and #150 merged); 5 in a row not run yet |
 | [EXE-8](scenarios/execution/EXE-8.md) | A failed sponsored VRC25 transaction is charged the same by the creator and every importer | 3 | Written; passed 1 run on vic-geth `7ac322f` (PR #151 merged); 5 in a row not run yet |
-| [DAT-1](scenarios/data/DAT-1.md) | Fresh full node sync | 4 | Written; fails on vic-geth `7ac322f`: the new node waits for the gap block (blocker 3) |
+| [DAT-1](scenarios/data/DAT-1.md) | Fresh full node sync | 4 | Written; fails on vic-geth `7ac322f`: the new node waits for the gap block (blocker 3); passed 1 run on vic-geth `e30b8a2` (PR #202); 5 in a row not run yet |
 | [DAT-2](scenarios/data/DAT-2.md) | Node restart keeps state | 4 | Written; passed 3 runs on vic-geth `7ac322f`; can-fail check done |
 | [DAT-3](scenarios/data/DAT-3.md) | Export and import | 4 | Written; fails on vic-geth `7ac322f`: `geth import` builds an ethash engine (bug D), before blocker 3 is reached |
-| [DAT-4](scenarios/data/DAT-4.md) | `debug_setHead` across a checkpoint | 4 | Written; fails on vic-geth `7ac322f`: the rewound node waits for the gap block (blocker 3); 1 of 3 runs also stalled the chain (bug F) |
+| [DAT-4](scenarios/data/DAT-4.md) | `debug_setHead` across a checkpoint | 4 | Written; fails on vic-geth `7ac322f`: the rewound node waits for the gap block (blocker 3); 1 of 3 runs also stalled the chain (bug F); passed 1 run on vic-geth `e30b8a2` (PR #202); 5 in a row not run yet |
 | [DAT-5](scenarios/data/DAT-5.md) | Archive vs full node history | 4 | Written; passed 1 run on vic-geth `7ac322f`; can-fail check done |
-| [RPC-1](scenarios/rpc/RPC-1.md) | Every `posv_*` / `posvdebug_*` method | 3 | Written; fails on vic-geth `7ac322f` on bugs A (equal caps reversed) and B (`posv_getSigner("latest")`); can-fail check done |
+| [RPC-1](scenarios/rpc/RPC-1.md) | Every `posv_*` / `posvdebug_*` method | 3 | Written; fails on vic-geth `7ac322f` on bugs A (equal caps reversed) and B (`posv_getSigner("latest")`); can-fail check done; on vic-geth `43bd785` (PR #203) fails on bug A only; bug A dropped 2026-12-21 (tie order is the consensus order; not asserted), then passed 1 run on `43bd785` with a can-fail check; 5 in a row not run yet |
 | [RPC-2](scenarios/rpc/RPC-2.md) | `eth_*` conformance on PoSV blocks | 3 | Written; passed 1 run on vic-geth `7ac322f`; can-fail check done |
 | [RPC-3](scenarios/rpc/RPC-3.md) | WebSocket subscriptions | 3 | Written; passed 1 run on vic-geth `7ac322f`; can-fail check done |
-| [RPC-4](scenarios/rpc/RPC-4.md) | Tracing | 3 | Written; fails on vic-geth `7ac322f`: native sign transactions are traced through the EVM; passes on vic-geth PR #193 (`da7ef42`, open); can-fail check done on PR #193 |
+| [RPC-4](scenarios/rpc/RPC-4.md) | Tracing | 3 | Written; fails on vic-geth `7ac322f`: native sign transactions are traced through the EVM; passes on vic-geth PR #193 (`da7ef42`, open); can-fail check done on PR #193; still fails on vic-geth `43bd785` (PR #193 not merged) |
 | [RPC-5](scenarios/rpc/RPC-5.md) | GraphQL agrees with JSON-RPC | 5 | Written; passed 1 run on vic-geth `7ac322f` (after fixing the test's GraphQL argument types for geth 1.10.7; again after the review fixes); can-fail check done (JSON-RPC block n − 1); final round 2026-12-15: 5 of 5 (tier fails on RPC-1, RPC-4) |
 
 ## 6. Invariants (checked during every scenario)

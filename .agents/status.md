@@ -1,10 +1,13 @@
 # Status
 
-Last updated: 2026-12-18 (CON-2 `turnOf` oracle bug fixed; one full pass of every tier on `7ac322f`). `.run/bin/` holds a clean build of upstream `posv-v1.10.7` at `7ac322f`
-(`BUILD_INFO`: commit `7ac322ff787cf7afb3e84712d53edefbde558fee`, `dirty: false`, built with
-`VIC_GETH_PATH=../vic-geth-upstream`). It includes PRs #142, #143, #146-#152; PR #152 fixed blocker 1. All
-2026-12-14 results below are on this build unless a row says otherwise. Older sections below record
-earlier builds and are kept as history.
+Last updated: 2026-12-21 (full suite run once on upstream `2100cdd`: every scenario passes except DAT-3
+(bug D) and RPC-4 (sign tracing); see [Full Suite on `2100cdd`](#full-suite-on-2100cdd-2026-12-21)).
+`.run/bin/` now holds a clean build of upstream `posv-v1.10.7` at `2100cdd` (`BUILD_INFO`: commit
+`2100cdd673386d5d32b5ed0ce1a7a9625c51a2af`, `dirty: false`, built with `VIC_GETH_PATH=../vic-geth-upstream`).
+`2100cdd` has the same code as `43bd785`: upstream merged PR #193 and then reverted it (#205). `43bd785` adds
+PRs #153, #195, #197, #198, #199, #202 and #203 to `7ac322f`; `e30b8a2` is the same without #203. Sections not named after a build record `7ac322f` (`7ac322ff787cf7afb3e84712d53edefbde558fee`, PRs #142,
+#143, #146-#152; PR #152 fixed blocker 1) unless a row says otherwise.
+Older sections below record earlier builds and are kept as history.
 
 ## Summary
 
@@ -181,10 +184,63 @@ log shows no sleep. Summary: `.run/full-1218-summary.txt`; outputs `.run/full-12
 | data | 7 pass, 3 fail | DAT-3 (bug D: `invalid block 95: extra-data too long: 97 > 32`); DAT-1 and DAT-4 (blocker 3: "Waiting for gap block") |
 | rpc | 8 pass, 2 fail | RPC-1 (bug A: equal-cap candidates reversed at 0 and 60; bug B: `posv_getSigner("latest")` "header is nil"; bug C logged); RPC-4 (native sign transactions traced through the EVM, PR #193) |
 
+## Rerun on `e30b8a2` (2026-12-21)
+
+One run each, no retries, one network at a time, under `caffeinate -i`; outputs `.run/<id>-e30b8a2-1.out`;
+no geth left running afterwards. Typecheck and unit tests were not affected (no suite change).
+
+| Scenario | Result | Time | Run dir |
+|---|---|---|---|
+| CON-5 | 4 pass, 0 fail (both cases and their invariants); first pass of "keeps signing" on any build | 979 s | `run-2026-12-21T03-26-35-241Z`, `run-2026-12-21T03-34-54-884Z` |
+| DAT-1 | 2 pass, 0 fail | 220 s | `run-2026-12-21T03-42-54-832Z` |
+| DAT-4 | 2 pass, 0 fail | 185 s | `run-2026-12-21T03-46-34-867Z` |
+
+Read as: PR #153 (txpool accepts penalized elected validators as signers) fixes blocker 5, and PR #202
+(checkpoints validated at import, not in header verification) fixes blocker 3. One pass each, so not yet
+confirmed: 5 in a row not run, and the rest of the suite not rerun on this build.
+
+Then on `43bd785` (`e30b8a2` + PR #203, which fixes bugs B and C in `posv_getSigner`), one run each, outputs
+`.run/<id>-43bd785-1.out`, no geth left running:
+
+| Scenario | Result | Run dir |
+|---|---|---|
+| RPC-1 | fails, 16 mismatches, all bug A (equal-cap candidates reversed at 0 and 60, full and archive). Bug B gone: `posv_getSigner("latest")` matches the head's creator. Bug C gone: `posv_getSigner()` and `(null)` return `0x7099…` instead of crashing | `run-2026-12-21T04-16-41-536Z` |
+| RPC-4 | fails, 36 errors: 18 native sign transactions traced through the EVM (PR #193 not merged; it conflicts with PR #202 in `core/state_processor_viction.go`) | `run-2026-12-21T04-20-07-871Z` |
+
+Bug A is not a vic-geth bug to fix: the election uses the same order (`consensus/posv/verifier.go:350`) and
+legacy `victionchain` sorts the same way (`core/blockchain.go:2583-2589`); see
+[rpc-1-rpc-4-report.md](rpc-1-rpc-4-report.md). Decided with the user 2026-12-21: RPC-1 no longer asserts
+the order among equal caps (see bug A below). With that change RPC-1 passes on `43bd785`: 2 pass, 0 fail, 204 s,
+`run-2026-12-21T04-26-31-847Z` (`.run/rpc-1-43bd785-ties-1.out`). Can-fail check: the first ranked cap + 1
+fails all 16 `getValidators` checks (`run-2026-12-21T04-29-55-675Z`, `.run/rpc-1-43bd785-canfail-ties.out`);
+the break was then reverted.
+
+## Full Suite on `2100cdd` (2026-12-21)
+
+Upstream `posv-v1.10.7` at `2100cdd` (same code as `43bd785`; PR #193 merged then reverted by #205). One run
+of every tier, no retries, one network at a time; outputs `.run/full-2100cdd-<tier>.out`; no geth left
+running afterwards. `bun run typecheck` clean; `bun test tests/unit` 109 pass, 0 fail.
+
+| Tier | Result | Time | Notes |
+|---|---|---|---|
+| smoke | 7 pass, 0 fail | 146 s | `run-2026-12-21T09-11-08-924Z` |
+| consensus | 33 pass, 0 fail (13 files) | 3879 s | includes CON-1, CON-5, CON-8, which failed in the [Final Round](#final-round-on-7ac322f-2026-12-15) |
+| execution | 25 pass, 0 fail (8 files) | 680 s | |
+| data | 9 pass, 1 fail | 1146 s | DAT-3 fails on bug D (`invalid block 95: extra-data too long: 97 > 32`, `run-2026-12-21T12-34-49-168Z`); DAT-1, DAT-4 pass (blocker 3 fixed) |
+| rpc | 9 pass, 1 fail | 534 s | RPC-4 fails, 36 errors: 18 native sign txs traced through the EVM (gas 111158 / 81158 vs receipt 0, 310 steps), `run-2026-12-21T12-53-55-993Z`; RPC-1 passes |
+
+The first data and rpc runs (`.run/full-2100cdd-{data,rpc}.out`) are `SLEPT`: the Mac went into clamshell
+sleep on battery at 17:31:41 and stayed asleep until 19:31:11 (`pmset -g log`), so nodes stalled ("head
+stuck"), failed to peer, or stopped answering. They say nothing about vic-geth. data and rpc were rerun
+awake on AC power under `caffeinate -is` (`.run/full-2100cdd-{data,rpc}-rerun.out`); the table shows the reruns.
+
+One run each, so nothing here is 5 in a row yet.
+
 ## Current Blockers
 
 All are vic-geth bugs. On `7ac322f`: blocker 1 is fixed (PR #152), blocker 4 is fixed (PR #151),
-blockers 2, 3, 5 and 6 are still open, and bugs A-G below are new. Native sign-transaction tracing is
+blockers 2, 3, 5 and 6 are still open, and bugs A-G below are new. On `e30b8a2` (2026-12-21), blockers 3
+and 5 look fixed (one passing run each; see [Rerun on `e30b8a2`](#rerun-on-e30b8a2-2026-12-21)). Native sign-transaction tracing is
 fixed by PR #193 (open). Blocker 6's trigger (the startup dial race) no longer happens in suite runs since
 the link repair; the vic-geth behaviour behind it is unchanged.
 
@@ -203,10 +259,16 @@ the link repair; the vic-geth behaviour behind it is unchanged.
 - Evidence: RPC-1, `.run/rpc1-up7ac322f-1.out`, `run-2026-12-14T04-12-32-845Z`. Genesis candidates in
   contract order `0x7099…, 0x3C44…, 0x90F7…`, all with cap 50000 VIC. `posv_getValidators(0)` and `(60)`
   return `0x90F7…, 0x3C44…, 0x7099…` on the full and archive nodes.
-- Fix: use `> 0` (strict) in both comparators, after checking whether consensus already depends on the
-  current order at Atlas.
+- ~~Fix: use `> 0` (strict) in both comparators~~ Withdrawn 2026-12-21: consensus does depend on this order.
+  The election calls the same function (`consensus/posv/verifier.go:350` → `PosvGetValidators` →
+  `victionapi.GetValidators`), and legacy `victionchain` v2.5.0 sorts the same way
+  (`core/blockchain.go:2583-2589`), so a strict comparator would fork vic-geth from the existing chain.
+- Decided with the user 2026-12-21: not a vic-geth bug, not to be fixed. RPC-1 no longer asserts the order
+  among equal caps (`rankingMismatch` in `src/oracle/validators.ts`; RPC-1 spec, Decided behaviour).
 
 ### B. `posv_getSigner("latest")` returns `header is nil`
+
+Fixed by PR #203 (`43bd785`); RPC-1 confirms it (2026-12-21).
 
 - Where: `consensus/posv/api.go:134-135`. `latest` decodes as `rpc.LatestBlockNumber` (−1) and is looked
   up as `GetHeaderByNumber(uint64(-1))`, so the header is nil. `posv_getSigners("latest")` handles it
@@ -214,6 +276,8 @@ the link repair; the vic-geth behaviour behind it is unchanged.
 - Evidence: RPC-1, `run-2026-12-14T04-12-32-845Z`: `posv_getSigner("latest"): Error: posv_getSigner: header is nil`.
 
 ### C. `posv_getSigner()` / `posv_getSigner(null)` panics in the handler
+
+Fixed by PR #203 (`43bd785`); RPC-1 logs the head's creator for both (2026-12-21).
 
 - Where: `consensus/posv/api.go:126-128`. With no argument, `rlpOrBlockNr` is a nil pointer and `.RLP` is
   dereferenced. The RPC layer recovers (`rpc/service.go:200`); the node stays up.
@@ -672,10 +736,12 @@ the first self-paired block after the first epoch; their heights were not checke
 
 ## Next Steps
 
-1. Rerun the consensus tier 5 in a row (about 6 h, on power, lid open); the CON-2 `turnOf` oracle bug is fixed.
-2. Diagnose CON-1 run 4 and CON-8 run 4 from their logs.
-3. The team: fix blockers 2, 3, 5 and bugs A-G; merge PR #193. Then rerun DAT-1, DAT-3, DAT-4, RPC-1,
-   RPC-4 and their can-fail checks.
+1. Run a full pass of every tier on `43bd785` (PRs #195, #197, #198 also change consensus), then CON-5,
+   DAT-1 and DAT-4 5 in a row, and their can-fail checks on this build.
+2. Rerun the consensus tier 5 in a row (about 6 h, on power, lid open); the CON-2 `turnOf` oracle bug is fixed.
+3. Diagnose CON-1 run 4 and CON-8 run 4 from their logs.
+4. The team: fix blocker 2 and bugs D-G (A is not a bug, B and C are fixed by PR #203); rebase and merge PR #193. Then rerun DAT-3, RPC-1, RPC-4 and their
+   can-fail checks.
 
 ## Open Questions
 
